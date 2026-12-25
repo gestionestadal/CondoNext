@@ -1,0 +1,6 @@
+{
+  "name": "EFAS CondoSys — El Valle",
+  "description": "Sistema de gestión inteligente de condominios EFAS CondoSys (El Valle).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
