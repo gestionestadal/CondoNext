@@ -47,4 +47,4 @@ export async function runTransaction(_db:DocumentStore,callback:(tx:any)=>Promis
   }
   await tursoBatchRequest(committed);return result;
 }
-export const getCountFromServer=async(q:any)=>{const s=await getDocs(q);return {data:()=>({count:s.size})};}; export const subscribesInSync=(_db:any,cb:any)=>{const t=setInterval(cb,5000);return()=>clearInterval(t);}; export const terminate=async()=>undefined; export const enableNetwork=async()=>undefined; export const disableNetwork=async()=>undefined; export const connectDocumentStoreEmulator=()=>undefined; export const waitForPendingWrites=async()=>undefined;
+export const getCountFromServer=async(q:any)=>{const s=await getDocs(q);return {data:()=>({count:s.size})};}; export const waitForPendingWrites=async()=>undefined;
