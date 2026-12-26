@@ -9,6 +9,16 @@ export const dynamic = 'force-dynamic';
 
 const PLAN_MONTHS: Record<string, number> = { mensual: 1, trimestral: 3, semestral: 6, anual: 12 };
 
+function addMonthsClamped(from: Date, months: number): Date {
+  const result = new Date(from);
+  const originalDay = result.getDate();
+  result.setDate(1);
+  result.setMonth(result.getMonth() + months);
+  const lastDay = new Date(result.getFullYear(), result.getMonth() + 1, 0).getDate();
+  result.setDate(Math.min(originalDay, lastDay));
+  return result;
+}
+
 async function ensureCrmSchema() {
   await ensureTursoRegistrySchema();
   const { url, token } = getTursoRegistryConfig();
@@ -69,6 +79,9 @@ export async function GET() {
       endsAt: String(r[6]), paymentId: String(r[7]),
       status: new Date(String(r[6])).getTime() < now ? 'expired' : 'active'
     }));
+    const latestByCondo = new Map<string, (typeof subscriptionRows)[number]>();
+    for (const subscription of subscriptionRows) if (!latestByCondo.has(subscription.condoId)) latestByCondo.set(subscription.condoId, subscription);
+    const currentSubscriptions = Array.from(latestByCondo.values());
     const paymentRows = payments.rows.map((r) => ({
       id: String(r[0]), condoId: String(r[1]), planId: String(r[2]), amount: Number(r[3]),
       currency: String(r[4]), method: String(r[5]), reference: String(r[6]), notes: String(r[7] || ''),
@@ -82,9 +95,9 @@ export async function GET() {
       subscriptions: subscriptionRows,
       condos: condos.rows.map((r) => ({ id: String(r[0]), name: String(r[1]), status: String(r[2]) })),
       stats: {
-        active: subscriptionRows.filter((s) => s.status === 'active').length,
-        expired: subscriptionRows.filter((s) => s.status === 'expired').length,
-        dueSoon: subscriptionRows.filter((s) => s.status === 'active' && new Date(s.endsAt).getTime() <= now + 30 * 86400000).length,
+        active: currentSubscriptions.filter((s) => s.status === 'active').length,
+        expired: currentSubscriptions.filter((s) => s.status === 'expired').length,
+        dueSoon: currentSubscriptions.filter((s) => s.status === 'active' && new Date(s.endsAt).getTime() <= now + 30 * 86400000).length,
         pendingPayments: paymentRows.filter((p) => p.status === 'pending').length
       }
     });
@@ -167,8 +180,7 @@ export async function POST(request: Request) {
       const now = new Date();
       const latestEnd = current.rows[0]?.[0] ? new Date(String(current.rows[0][0])) : null;
       const start = latestEnd && latestEnd.getTime() > now.getTime() ? latestEnd : now;
-      const end = new Date(start);
-      end.setMonth(end.getMonth() + Number(plan.rows[0][0]));
+      const end = addMonthsClamped(start, Number(plan.rows[0][0]));
       const statements = [
         { sql: "UPDATE crm_payments SET status='confirmed',reviewed_at=CURRENT_TIMESTAMP,reviewed_by=? WHERE payment_id=? AND status='pending'", args: [session.userId,paymentId] },
         { sql: 'INSERT INTO crm_subscriptions(subscription_id,condo_id,plan_id,payment_id,starts_at,ends_at) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM crm_payments WHERE payment_id=? AND status=\'confirmed\' AND reviewed_by=?)', args: [randomUUID(),condoId,planId,paymentId,start.toISOString(),end.toISOString(),paymentId,session.userId] }
