@@ -25,7 +25,7 @@ async function ensureCrmSchema() {
     submitted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, reviewed_at TEXT,
     reviewed_by TEXT
   )`);
-  await tursoExecute(url, token, `CREATE TABLE IF NOT EXISTS crm_subscriptions (
+  await tursoExecute(url, token, `CREATE TABLE IF NOT EXISTS crm_sales_requests (\n    request_id TEXT PRIMARY KEY, condo_name TEXT NOT NULL, contact_name TEXT NOT NULL,\n    email TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', plan_id TEXT NOT NULL,\n    message TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending'\n      CHECK(status IN ('pending','contacted','closed')),\n    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n  )`);\n  await tursoExecute(url, token, `CREATE TABLE IF NOT EXISTS crm_subscriptions (
     subscription_id TEXT PRIMARY KEY, condo_id TEXT NOT NULL, plan_id TEXT NOT NULL,
     payment_id TEXT NOT NULL UNIQUE, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -48,7 +48,7 @@ export async function GET() {
     await requireSuperAdmin();
     await ensureCrmSchema();
     const { url, token } = getTursoRegistryConfig();
-    const [plans, payments, subscriptions, condos] = await Promise.all([
+    const [plans, payments, subscriptions, condos, requests] = await Promise.all([
       tursoExecute(url, token, 'SELECT plan_id,name,months,price,currency,active,updated_at FROM crm_plans ORDER BY months'),
       tursoExecute(url, token, 'SELECT payment_id,condo_id,plan_id,amount,currency,method,reference,notes,status,submitted_at,reviewed_at,reviewed_by FROM crm_payments ORDER BY submitted_at DESC LIMIT 300'),
       tursoExecute(url, token, 'SELECT s.subscription_id,s.condo_id,c.display_name,s.plan_id,p.name,s.starts_at,s.ends_at,s.payment_id FROM crm_subscriptions s LEFT JOIN condo_registry c ON c.condo_id=s.condo_id LEFT JOIN crm_plans p ON p.plan_id=s.plan_id ORDER BY s.ends_at DESC LIMIT 500'),
@@ -94,7 +94,7 @@ export async function POST(request: Request) {
     const { url, token } = getTursoRegistryConfig();
     const action = String(body.action || '');
 
-    if (action === 'save-plan') {
+    if (action === 'update-request') {\n      const requestId = String(body.requestId || '');\n      const status = String(body.status || '');\n      if (!requestId || !['pending','contacted','closed'].includes(status)) return NextResponse.json({ error: 'Estado de solicitud inválido.' }, { status: 400 });\n      const updated = await tursoExecute(url, token, 'UPDATE crm_sales_requests SET status=? WHERE request_id=?', [status,requestId]);\n      if (!updated.rowsAffected) return NextResponse.json({ error: 'Solicitud no encontrada.' }, { status: 404 });\n      return NextResponse.json({ ok: true });\n    }\n\n    if (action === 'save-plan') {
       const id = String(body.planId || '');
       const price = Number(body.price);
       const currency = String(body.currency || 'USD').toUpperCase();
