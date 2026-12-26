@@ -1,4 +1,4 @@
-// EFAS CondoSys usa la base SQLite local del servidor; no se inicializa ningún cliente Firebase.
+// Compatibilidad de imports heredados: Firestore/Auth/Storage se resuelven mediante los adaptadores Turso definidos en tsconfig.json.
 import { getFirestore, type Firestore } from 'firebase/firestore';
 import { getStorage, type FirebaseStorage } from 'firebase/storage';
 import { getAuth, type Auth } from 'firebase/auth';
