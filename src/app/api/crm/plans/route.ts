@@ -15,7 +15,7 @@ async function ensureSalesSchema() {
     active INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`);
   for (const [id,name,months] of [['mensual','Mensual',1],['trimestral','Trimestral',3],['semestral','Semestral',6],['anual','Anual',12]] as const) {
-    await tursoExecute(url,token,'INSERT INTO crm_plans(plan_id,name,months,price,currency,active) VALUES(?,?,?,0,\\'USD\\',0) ON CONFLICT(plan_id) DO NOTHING',[id,name,months]);
+    await tursoExecute(url,token,'INSERT INTO crm_plans(plan_id,name,months,price,currency,active) VALUES(?,?,?,0,\'USD\',0) ON CONFLICT(plan_id) DO NOTHING',[id,name,months]);
   }
   await tursoExecute(url, token, `CREATE TABLE IF NOT EXISTS crm_sales_requests (
     request_id TEXT PRIMARY KEY, condo_name TEXT NOT NULL, contact_name TEXT NOT NULL,
