@@ -1,0 +1,44 @@
+name: Build CondoNext SaaS (Turso)
+
+on:
+  push:
+    branches:
+      - main
+      - 'freebuff/**'
+      - 'audit/**'
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: TypeScript check
+        run: npm run typecheck
+      - name: Service worker syntax check
+        run: node --check public/sw.js
+      - name: Production build
+        run: npm run build
+        env:
+          SESSION_SECRET: ${{ secrets.SESSION_SECRET || 'ci-build-secret-at-least-32-characters-long' }}
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: condonext-saas-build
+          path: .next
+          if-no-files-found: error
+          retention-days: 14
