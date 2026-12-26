@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { doc, getDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { doc, getDoc } from '@/lib/turso/document-store';
+import { db } from '@/lib/turso/connection';
 import { COMPANY_NAME, SYSTEM_LOGO } from '@/lib/constants';
 
 interface PDFHeaderProps {

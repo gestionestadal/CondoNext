@@ -31,8 +31,8 @@ import {
 } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/hooks/use-auth';
-import { signOut } from 'firebase/auth';
-import { auth } from '@/lib/firebase';
+import { signOutSession } from '@/lib/turso/session-client';
+import { auth } from '@/lib/turso/connection';
 import { COMPANY_NAME, SYSTEM_LOGO } from '@/lib/constants';
 
 interface NavItem {
@@ -89,7 +89,7 @@ export function AppSidebar() {
 
   const handleLogout = async () => {
     try {
-      await signOut(auth);
+      await signOutSession(auth);
       router.push('/welcome');
     } catch (error) {
       console.error('Error al cerrar sesión:', error);
