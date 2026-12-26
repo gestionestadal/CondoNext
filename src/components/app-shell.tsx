@@ -13,7 +13,7 @@ import { OfflineSyncBridge } from '@/components/offline-sync-bridge';
 import { ServiceWorkerRegister } from '@/components/service-worker-register';
 import { COMPANY_NAME, SYSTEM_LOGO } from '@/lib/constants';
 
-const publicPaths = ['/', '/welcome', '/login', '/forgot-password', '/register', '/onboarding'];
+const publicPaths = ['/', '/welcome', '/login', '/forgot-password', '/register', '/onboarding', '/planes'];
 
 function AuthGuard({ children }: { children: ReactNode }) {
   const { user, loading, activeCondoId, role } = useAuth();
@@ -29,7 +29,7 @@ function AuthGuard({ children }: { children: ReactNode }) {
       router.replace('/welcome');
     }
 
-    if (user && isPublic) {
+    if (user && isPublic && pathname !== '/planes') {
       if (role === 'super-admin') {
         router.replace('/super-admin');
       } else if (activeCondoId) {
