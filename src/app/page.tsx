@@ -21,6 +21,7 @@ export default function LandingPage() {
         </div>
 
         <div className="flex items-center gap-4">
+          <a href="/planes" className="inline-flex items-center justify-center rounded-full border border-white/15 px-5 h-10 font-bold text-xs uppercase tracking-widest text-white hover:bg-white/10 transition-all">Planes</a>
           <a
             href="/welcome"
             className="inline-flex items-center justify-center rounded-full bg-[#F28705] hover:bg-[#d17504] text-white px-6 md:px-8 h-10 font-bold text-xs uppercase tracking-widest transition-all shadow-lg shadow-orange-500/20 active:scale-95"
