@@ -4,6 +4,8 @@ export interface SessionUser {
   uid: string;
   email: string | null;
   displayName: string | null;
+  role?: string | null;
+  condoId?: string | null;
   isAnonymous: boolean;
   getIdToken: () => Promise<string>;
 }
@@ -32,6 +34,8 @@ function userFrom(value: any): SessionUser | null {
     uid: String(value.userId || value.uid),
     email: value.email || null,
     displayName: value.displayName || value.name || null,
+    role: value.role || null,
+    condoId: value.condoId || null,
     isAnonymous: false,
     getIdToken: async () => '',
   } : null;
@@ -100,39 +104,63 @@ export async function signOutSession(client?: SessionClient) {
 }
 export function onSessionChanged(client: SessionClient, callback: (user: SessionUser | null) => void) {
   let stopped = false;
-  let lastUid: string | null | undefined;
+  let lastSessionKey: string | null | undefined;
   const listener: Listener = {
     client,
     callback: (user) => {
       if (stopped) return;
-      const uid = user?.uid || null;
-      if (uid !== lastUid) { lastUid = uid; callback(user); }
+      // El usuario puede conservar el mismo UID y recibir otro rol o condominio.
+      const key = user
+        ? JSON.stringify([user.uid, user.email, user.role || null, user.condoId || null])
+        : null;
+      if (key !== lastSessionKey) {
+        lastSessionKey = key;
+        callback(user);
+      }
     },
   };
   listeners.add(listener);
+  const useCachedSession = () => {
+    const user = cachedUser();
+    if (user) {
+      client.currentUser = user;
+      listener.callback(user);
+    } else if (lastSessionKey === undefined) {
+      listener.callback(null);
+    }
+  };
   const check = async () => {
     try {
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        const user = cachedUser();
-        if (user) { client.currentUser = user; listener.callback(user); }
-        else if (lastUid === undefined) listener.callback(null);
+        useCachedSession();
         return;
       }
       const response = await fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store' });
       const data = await response.json().catch(() => ({}));
       if (response.status === 401 || response.status === 403) {
-        cacheUser(null); client.currentUser = null; listener.callback(null); return;
+        cacheUser(null);
+        client.currentUser = null;
+        listener.callback(null);
+        return;
       }
-      if (!response.ok) { if (lastUid === undefined) listener.callback(null); return; }
+      // Un error temporal del servidor no invalida una sesión previamente autenticada.
+      if (!response.ok) {
+        useCachedSession();
+        return;
+      }
       const user = data.authenticated ? userFrom(data.user) : null;
-      if (user) { cacheUser(data.user); client.currentUser = user; listener.callback(user); }
-      else { cacheUser(null); client.currentUser = null; listener.callback(null); }
+      if (user) {
+        cacheUser(data.user);
+        client.currentUser = user;
+        listener.callback(user);
+      } else {
+        cacheUser(null);
+        client.currentUser = null;
+        listener.callback(null);
+      }
     } catch {
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        const user = cachedUser();
-        if (user) { client.currentUser = user; listener.callback(user); }
-        else if (lastUid === undefined) listener.callback(null);
-      } else if (lastUid === undefined) listener.callback(null);
+      // Mantener el acceso en caché ante fallos de red; el servidor revalidará al recuperarse.
+      useCachedSession();
     }
   };
   void check();
