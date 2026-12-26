@@ -96,6 +96,9 @@ export default function SuperAdminCondosPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => router.push('/super-admin/crm')} className="font-black uppercase text-xs">
+            <CreditCard className="h-4 w-4 mr-2" /> CRM SaaS
+          </Button>
           <Button variant="outline" onClick={() => void load()} disabled={refreshing}>
             <RefreshCw className={'h-4 w-4 mr-2 ' + (refreshing ? 'animate-spin' : '')} />
             Actualizar
