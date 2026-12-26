@@ -6,7 +6,7 @@ import { signOutSession } from '@/lib/turso/session-client';
 import { sessionClient } from '@/lib/turso/connection';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Building2, ArrowRight, Loader2, ShieldCheck, Plus, RefreshCw, LogOut } from 'lucide-react';
+import { Building2, ArrowRight, Loader2, ShieldCheck, Plus, RefreshCw, LogOut, CreditCard } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 
 export default function SuperAdminCondosPage() {
