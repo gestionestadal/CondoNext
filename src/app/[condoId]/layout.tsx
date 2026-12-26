@@ -4,7 +4,7 @@ import React, { useEffect } from 'react';
 import { useAuth } from "@/hooks/use-auth";
 import { useRouter, usePathname, useParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
-import { signOut } from '@/lib/turso/session-client';
+import { signOutSession } from '@/lib/turso/session-client';
 import { auth } from '@/lib/turso/connection';
 
 export default function CondoLayout({ children }: { children: React.ReactNode }) {

@@ -5,7 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
 import { db, auth } from '@/lib/turso/connection';
 import { doc, subscribe, getDoc } from '@/lib/turso/document-store';
-import { signOut } from '@/lib/turso/session-client';
+import { signOutSession } from '@/lib/turso/session-client';
 import { Loader2, Power } from 'lucide-react';
 import { SYSTEM_LOGO } from '@/lib/constants';
 

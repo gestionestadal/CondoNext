@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import * as React from 'react';
 import { useState, useEffect } from 'react';
-import { signOut } from '@/lib/turso/session-client';
+import { signOutSession } from '@/lib/turso/session-client';
 import { auth, db } from '@/lib/turso/connection';
 import { doc, subscribe } from '@/lib/turso/document-store';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';

@@ -2,7 +2,7 @@
 
 import { db, sessionClient } from '@/lib/turso/connection';
 import { doc, getDoc } from '@/lib/turso/document-store';
-import { signOut } from '@/lib/turso/session-client';
+import { signOutSession } from '@/lib/turso/session-client';
 import { useRouter } from 'next/navigation';
 
 /**

@@ -1,7 +1,7 @@
 'use client';
 import React,{useState,useEffect,createContext,useContext} from 'react';
 import {onSessionChanged,type SessionUser} from '@/lib/turso/session-client';
-import {auth,db} from '@/lib/turso/connection';
+import {sessionClient,db} from '@/lib/turso/connection';
 import {doc,getDoc} from '@/lib/turso/document-store';
 interface AuthContextType{user:SessionUser|null;ownerData:any|null;userProfile:any|null;companyInfo:any|null;loading:boolean;role:string|null;isSuperAdmin:boolean;activeCondoId:string|null;workingCondoId:string|null;}
 const AuthContext=createContext<AuthContextType|undefined>(undefined);

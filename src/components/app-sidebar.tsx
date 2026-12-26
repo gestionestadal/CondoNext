@@ -31,7 +31,7 @@ import {
 } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/hooks/use-auth';
-import { signOut } from '@/lib/turso/session-client';
+import { signOutSession } from '@/lib/turso/session-client';
 import { auth } from '@/lib/turso/connection';
 
 interface NavItem {

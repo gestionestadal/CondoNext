@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { signOut } from '@/lib/turso/session-client';
+import { signOutSession } from '@/lib/turso/session-client';
 import { sessionClient } from '@/lib/turso/connection';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
