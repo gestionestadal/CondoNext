@@ -159,7 +159,7 @@ export async function DELETE(request: Request) {
     const account = await tursoExecute(
       url,
       token,
-      'SELECT role,condo_id FROM auth_users WHERE user_id=? LIMIT 1',
+      'SELECT role,condo_id,active FROM auth_users WHERE user_id=? LIMIT 1',
       [userId]
     );
 
@@ -167,6 +167,7 @@ export async function DELETE(request: Request) {
     if (account.rows.length) {
       const accountRole = String(account.rows[0][0]);
       const accountCondoId = String(account.rows[0][1] || '');
+      const accountActive = account.rows[0][2] === 1 || account.rows[0][2] === '1';
       if (!['owner', 'admin'].includes(accountRole)) {
         return NextResponse.json({ error: 'No se puede eliminar esta cuenta.' }, { status: 403 });
       }
@@ -177,6 +178,20 @@ export async function DELETE(request: Request) {
         return NextResponse.json({ error: 'La cuenta no pertenece al condominio indicado.' }, { status: 403 });
       }
       targetCondoId = accountCondoId;
+      if (accountRole === 'admin' && accountActive) {
+        const admins = await tursoExecute(
+          url,
+          token,
+          "SELECT COUNT(*) FROM auth_users WHERE condo_id=? AND role='admin' AND active=1",
+          [targetCondoId]
+        );
+        if (Number(admins.rows[0]?.[0] ?? 0) <= 1) {
+          return NextResponse.json(
+            { error: 'No puedes eliminar al último administrador activo del condominio. Crea o activa otro administrador primero.' },
+            { status: 409 }
+          );
+        }
+      }
       await tursoExecute(
         url,
         token,
