@@ -12,7 +12,8 @@ type Plan = { id:string; name:string; months:number; price:number; currency:stri
 type Condo = { id:string; name:string; status:string };
 type Payment = { id:string; condoId:string; planId:string; amount:number; currency:string; method:string; reference:string; notes:string; status:string; submittedAt:string; reviewedAt:string|null };
 type Subscription = { id:string; condoId:string; condoName:string; planId:string; planName:string; startsAt:string; endsAt:string; status:string };
-type Dashboard = { plans:Plan[]; condos:Condo[]; payments:Payment[]; subscriptions:Subscription[]; stats:{active:number;expired:number;dueSoon:number;pendingPayments:number} };
+type SalesRequest = {id:string;condoName:string;contactName:string;email:string;phone:string;planId:string;message:string;status:string;createdAt:string};
+type Dashboard = { plans:Plan[]; condos:Condo[]; payments:Payment[]; requests:SalesRequest[]; subscriptions:Subscription[]; stats:{active:number;expired:number;dueSoon:number;pendingPayments:number} };
 
 const money = (amount:number,currency:string) => new Intl.NumberFormat('es-VE',{style:'currency',currency,maximumFractionDigits:2}).format(amount);
 const date = (value:string) => new Date(value).toLocaleDateString('es-VE',{day:'2-digit',month:'short',year:'numeric'});
