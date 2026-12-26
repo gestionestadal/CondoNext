@@ -93,19 +93,26 @@ export async function getSession(): Promise<EfasSession | null> {
   try { expected = Buffer.from(sign(payload)); } catch { return null; }
   const actual = Buffer.from(raw.slice(dot + 1));
   if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return null;
+
+  // La firma y la expiración se validan localmente. Un payload inválido sí es una sesión inválida.
+  let parsed: EfasSession;
   try {
-    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as EfasSession;
-    if (!parsed.userId || !parsed.email || !parsed.exp || parsed.exp <= Math.floor(Date.now() / 1000)) return null;
-    if (!ALLOWED_ROLES.includes(parsed.role)) return null;
-    // Revalidar la cookie firmada contra el registro Turso: una cuenta desactivada pierde acceso de inmediato.
-    await ensureTursoRegistrySchema();
-    const { url, token } = getTursoRegistryConfig();
-    const current = await tursoExecute(url, token, 'SELECT email, role, condo_id, active FROM auth_users WHERE user_id = ? LIMIT 1', [parsed.userId]);
-    const row = current.rows[0];
-    if (!row || (row[3] !== 1 && row[3] !== '1')) return null;
-    if (String(row[0]).toLowerCase() !== parsed.email.toLowerCase() || String(row[1]) !== parsed.role || (row[2] == null ? null : String(row[2])) !== parsed.condoId) return null;
-    return parsed;
-  } catch { return null; }
+    parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as EfasSession;
+  } catch {
+    return null;
+  }
+  if (!parsed.userId || !parsed.email || !parsed.exp || parsed.exp <= Math.floor(Date.now() / 1000)) return null;
+  if (!ALLOWED_ROLES.includes(parsed.role)) return null;
+
+  // No convertir una caída de Turso en un 401: propagar el error permite al cliente
+  // distinguir indisponibilidad temporal de una sesión realmente revocada.
+  await ensureTursoRegistrySchema();
+  const { url, token } = getTursoRegistryConfig();
+  const current = await tursoExecute(url, token, 'SELECT email, role, condo_id, active FROM auth_users WHERE user_id = ? LIMIT 1', [parsed.userId]);
+  const row = current.rows[0];
+  if (!row || (row[3] !== 1 && row[3] !== '1')) return null;
+  if (String(row[0]).toLowerCase() !== parsed.email.toLowerCase() || String(row[1]) !== parsed.role || (row[2] == null ? null : String(row[2])) !== parsed.condoId) return null;
+  return parsed;
 }
 export async function requireAdminSession(): Promise<EfasSession> {
   const session = await getSession();
