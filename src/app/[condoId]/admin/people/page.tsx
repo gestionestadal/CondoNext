@@ -23,7 +23,7 @@ import {
 } from '@/lib/turso/document-store';
 import { 
     createManagedUser, 
-    signOut 
+    signOutSession 
 } from '@/lib/turso/session-client';
 import { db, sessionClient, secondarySessionClient } from '@/lib/turso/connection'; 
 import { useToast } from '@/hooks/use-toast'; 
