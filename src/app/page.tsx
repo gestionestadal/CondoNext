@@ -17,24 +17,13 @@ export default function LandingPage() {
     <div className="min-h-screen bg-[#1A1D23] text-white font-sans selection:bg-[#F28705] selection:text-white overflow-x-hidden">
       
       <header className="flex items-center justify-between px-6 md:px-12 py-5 border-b border-white/5 sticky top-0 bg-[#1A1D23]/90 backdrop-blur-xl z-50">
-        <div className="flex items-center gap-4">
-          <div className="relative h-12 w-12 overflow-hidden rounded-xl">
-            <Image 
-              src={SYSTEM_LOGO} 
-              alt={COMPANY_NAME} 
-              fill 
-              className="object-contain"
-              priority
+        <div className="flex items-center gap-3">
+          <div className="rounded-xl bg-white px-3 py-1.5 shadow-lg">
+            <img
+              src={SYSTEM_LOGO}
+              alt={COMPANY_NAME}
+              className="h-9 md:h-11 w-auto object-contain"
             />
-          </div>
-          <div className="flex flex-col">
-            <h1 className="text-xl md:text-2xl font-[900] italic tracking-tighter leading-none uppercase">
-              <span className="text-[#F28705]">EFAS</span>
-              <span className="text-white">CONDOSYS</span>
-            </h1>
-            <p className="text-[8px] md:text-[9px] uppercase tracking-[0.3em] text-slate-400 font-bold">
-              Autogestión de Condominios
-            </p>
           </div>
         </div>
 
@@ -51,16 +40,13 @@ export default function LandingPage() {
       <main className="flex flex-col items-center justify-center text-center px-6 pt-20 pb-32 relative">
         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-4xl h-[500px] bg-[#F28705]/5 blur-[120px] rounded-full -z-10" />
         
-        <div className="relative mb-14 group">
-          <div className="absolute inset-0 bg-[#F28705]/10 blur-[100px] rounded-full transition-all group-hover:bg-[#F28705]/20" />
-          <div className="relative h-64 w-64 md:h-96 md:w-96 rounded-[3.5rem] shadow-[0_30px_80px_-15px_rgba(0,0,0,0.9)] border border-white/5 overflow-hidden bg-[#1A1D23] flex flex-col items-center justify-center p-8">
-            <Image 
-              src={SYSTEM_LOGO} 
-              alt="EFAS Central Nucleus" 
-              fill 
-              className="object-contain opacity-90 group-hover:scale-105 transition-transform duration-700 p-8"
-              priority
-              quality={100}
+        <div className="relative mb-12 group w-full max-w-2xl">
+          <div className="absolute inset-0 bg-[#0070E0]/15 blur-[90px] rounded-full transition-all group-hover:bg-[#0070E0]/25" />
+          <div className="relative w-full rounded-[2.5rem] shadow-[0_30px_80px_-15px_rgba(0,0,0,0.85)] border border-white/10 overflow-hidden bg-white px-8 py-8 md:px-14 md:py-12 flex items-center justify-center">
+            <img
+              src={SYSTEM_LOGO}
+              alt={COMPANY_NAME}
+              className="w-full max-w-lg h-auto object-contain transition-transform duration-700 group-hover:scale-[1.03]"
             />
           </div>
         </div>
@@ -145,11 +131,8 @@ export default function LandingPage() {
 
       <footer className="py-24 text-center border-t border-white/5 bg-[#1A1D23]">
         <div className="flex flex-col items-center gap-8">
-          <div className="flex items-center gap-4 opacity-40 hover:opacity-100 transition-opacity duration-500 cursor-default">
-            <div className="h-10 w-10 relative overflow-hidden rounded grayscale hover:grayscale-0">
-                <Image src={SYSTEM_LOGO} alt={COMPANY_NAME} fill className="object-contain" />
-            </div>
-            <span className="font-black italic tracking-tighter text-lg uppercase">{COMPANY_NAME}</span>
+          <div className="rounded-xl bg-white px-4 py-2 opacity-90 hover:opacity-100 transition-opacity duration-500">
+            <img src={SYSTEM_LOGO} alt={COMPANY_NAME} className="h-9 w-auto object-contain" />
           </div>
           <div className="flex flex-col gap-2">
             <p className="text-slate-500 text-[10px] font-black uppercase tracking-[0.5em]">

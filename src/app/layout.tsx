@@ -1,20 +1,16 @@
-'use client';
-
-import { usePathname, useRouter } from 'next/navigation';
-import { type ReactNode, useEffect } from 'react';
-import './globals.css';
-import { Toaster } from "@/components/ui/toaster";
-import { ThemeProvider } from '@/components/theme-provider';
-import { AuthProvider, useAuth } from '@/hooks/use-auth';
-import { AuthorizationProvider } from '@/hooks/use-authorization';
-import { SupportBanner } from '@/components/support-banner';
-import { DemoBanner } from '@/components/demo-banner';
-import { Loader2 } from 'lucide-react';
+import type { Metadata, Viewport } from 'next';
+import { headers } from 'next/headers';
+import type { ReactNode } from 'react';
 import { Montserrat } from 'next/font/google';
+import './globals.css';
 import { cn } from '@/lib/utils';
-import { COMPANY_NAME } from '@/lib/constants';
-import { OfflineSyncBridge } from '@/components/offline-sync-bridge';
-import { ServiceWorkerRegister } from '@/components/service-worker-register';
+import { AppShell } from '@/components/app-shell';
+import {
+  COMPANY_DESCRIPTION,
+  COMPANY_NAME,
+  COMPANY_TAGLINE,
+  SYSTEM_OG_IMAGE,
+} from '@/lib/constants';
 
 const montserrat = Montserrat({
   subsets: ['latin'],
@@ -22,97 +18,122 @@ const montserrat = Montserrat({
   weight: ['400', '700', '900'],
 });
 
-// Rutas públicas que no requieren autenticación
-const publicPaths = ['/', '/welcome', '/login', '/forgot-password', '/register', '/onboarding'];
-
-function AuthGuard({ children }: { children: ReactNode }) {
-  const { user, loading, activeCondoId, role } = useAuth();
-  const pathname = usePathname() ?? '';
-  const router = useRouter();
-
-  useEffect(() => {
-    if (loading) return;
-    
-    // Verificar si la ruta actual es pública
-    const isPublic = publicPaths.some(path => pathname === path);
-    
-    // Si no hay usuario y no es ruta pública, redirigir a welcome
-    if (!user && !isPublic) {
-      router.replace('/welcome');
+async function resolveMetadataBase(): Promise<URL | undefined> {
+  const candidates = [
+    process.env.APP_URL,
+    process.env.NEXT_PUBLIC_APP_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+      : undefined,
+    process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : undefined,
+  ];
+  for (const candidate of candidates) {
+    if (!candidate?.trim()) continue;
+    try {
+      return new URL(candidate.trim());
+    } catch {
+      // Try next candidate
     }
-    
-    // Si hay usuario y está en ruta pública, redirigir a su dashboard
-    if (user && isPublic) {
-      // Redirigir según el email del usuario (super admin)
-      if (role === 'super-admin') {
-        router.replace('/super-admin');
-      } else if (activeCondoId) {
-        router.replace(`/${activeCondoId}/${role === 'owner' ? 'owner' : 'admin'}/dashboard`);
-      } else {
-        router.replace('/welcome');
-      }
-    }
-  }, [user, loading, pathname, router, activeCondoId, role]);
-
-  if (loading) {
-    return (
-      <div className="flex h-screen w-full flex-col items-center justify-center bg-[#1A1D23] fixed inset-0 z-[500]">
-        <div className="flex flex-col items-center gap-4">
-          <Loader2 className="h-10 w-10 animate-spin text-[#F28705]" />
-          <div className="text-center">
-            <p className="font-black italic text-2xl uppercase text-white tracking-tighter">
-              <span className="text-[#F28705]">EFAS</span> CONDOSYS
-            </p>
-          </div>
-        </div>
-      </div>
-    );
   }
-
-  return <>{children}</>;
+  try {
+    const h = await headers();
+    const host = h.get('x-forwarded-host')?.split(',')[0].trim() || h.get('host')?.trim();
+    if (host) {
+      const proto = h.get('x-forwarded-proto')?.split(',')[0].trim() || (host.includes('localhost') || host.startsWith('127.') ? 'http' : 'https');
+      return new URL(`${proto}://${host}`);
+    }
+  } catch {
+    // Ignore outside request context
+  }
+  return undefined;
 }
 
-export default function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export async function generateMetadata(): Promise<Metadata> {
+  const metadataBase = await resolveMetadataBase();
+  const fullTitle = `${COMPANY_NAME} | ${COMPANY_TAGLINE}`;
+
+  return {
+    metadataBase,
+    title: {
+      default: fullTitle,
+      template: `%s | ${COMPANY_NAME}`,
+    },
+    description: COMPANY_DESCRIPTION,
+    applicationName: COMPANY_NAME,
+    manifest: '/manifest.json',
+    icons: {
+      icon: [
+        { url: '/favicon.ico', sizes: 'any' },
+        { url: '/icon-192x192.png', sizes: '192x192', type: 'image/png' },
+        { url: '/icon-512x512.png', sizes: '512x512', type: 'image/png' },
+      ],
+      shortcut: ['/favicon.ico'],
+      apple: [{ url: '/icon-192x192.png', sizes: '192x192', type: 'image/png' }],
+    },
+    appleWebApp: {
+      capable: true,
+      title: COMPANY_NAME,
+      statusBarStyle: 'black-translucent',
+    },
+    openGraph: {
+      type: 'website',
+      locale: 'es_VE',
+      siteName: COMPANY_NAME,
+      title: fullTitle,
+      description: COMPANY_DESCRIPTION,
+      images: [
+        {
+          url: SYSTEM_OG_IMAGE,
+          width: 1200,
+          height: 630,
+          type: 'image/jpeg',
+          alt: fullTitle,
+        },
+      ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: fullTitle,
+      description: COMPANY_DESCRIPTION,
+      images: [SYSTEM_OG_IMAGE],
+    },
+  };
+}
+
+export const viewport: Viewport = {
+  themeColor: '#0057B8',
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
+};
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'WebApplication',
+  name: COMPANY_NAME,
+  applicationCategory: 'BusinessApplication',
+  operatingSystem: 'All',
+  description: COMPANY_DESCRIPTION,
+};
+
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="es" suppressHydrationWarning className={montserrat.variable}>
       <head>
-        <title>{`${COMPANY_NAME} | EFAS CondoSys`}</title>
-        <link rel="manifest" href="/manifest.json" />
-        <meta name="theme-color" content="#1A1D23" />
-        <meta name="apple-mobile-web-app-capable" content="yes" />
-        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-        <link rel="apple-touch-icon" href="/icon-192x192.png" />
-        <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0" />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
       </head>
-      <body suppressHydrationWarning className={cn(
-        "antialiased font-sans min-h-screen bg-[#1A1D23] text-foreground selection:bg-[#F28705] selection:text-white",
-        montserrat.className
-      )}>
-        <AuthProvider>
-          <ServiceWorkerRegister />
-          <OfflineSyncBridge />
-          <ThemeProvider 
-            attribute="class" 
-            defaultTheme="dark" 
-            enableSystem={false} 
-            disableTransitionOnChange
-          >
-            <AuthorizationProvider>
-              <AuthGuard>
-                <div className="relative flex min-h-screen w-full flex-col">
-                  <DemoBanner />
-                  <SupportBanner />
-                  {children}
-                </div>
-              </AuthGuard>
-              <Toaster />
-            </AuthorizationProvider>
-          </ThemeProvider>
-        </AuthProvider>
+      <body
+        suppressHydrationWarning
+        className={cn(
+          'antialiased font-sans min-h-screen bg-[#1A1D23] text-foreground selection:bg-[#0070E0] selection:text-white',
+          montserrat.className
+        )}
+      >
+        <AppShell>{children}</AppShell>
       </body>
     </html>
   );

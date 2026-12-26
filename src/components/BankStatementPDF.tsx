@@ -250,7 +250,7 @@ export const PDFContent = ({
             </div>
           </div>
           <div>
-            <img class="system-logo" src="/logos/efascondosys-logo.png" alt="EFASCondoSys">
+            <img class="system-logo" src="/logo.png" alt="CondoNEXO">
           </div>
         </div>
 
@@ -313,7 +313,7 @@ export const PDFContent = ({
         </table>
 
         <div class="footer">
-          <p>Documento generado por <strong>EFASCondoSys</strong> - Sistema de Autogestión de Condominios</p>
+          <p>Documento generado por <strong>CondoNEXO</strong> - Administradora de condominios</p>
         </div>
       </div>
     </body>

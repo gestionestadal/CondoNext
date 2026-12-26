@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { doc, getDoc } from '@/lib/turso/document-store';
-import { db } from '@/lib/turso/connection';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '@/lib/firebase';
+import { COMPANY_NAME, SYSTEM_LOGO } from '@/lib/constants';
 
 interface PDFHeaderProps {
   condoId: string;
@@ -40,7 +41,7 @@ export const PDFHeaderComponent = ({ condoId }: PDFHeaderProps) => {
     fetchData();
   }, [condoId]);
 
-  const systemLogo = "/logos/efascondosys-logo.png";
+  const systemLogo = SYSTEM_LOGO;
   
   if (loading) {
     return <div style={{ padding: "20px", textAlign: "center", fontSize: "12px" }}>Cargando...</div>;
@@ -94,8 +95,8 @@ export const PDFHeaderComponent = ({ condoId }: PDFHeaderProps) => {
       <div>
         <img 
           src={systemLogo} 
-          style={{ height: "50px", width: "auto", objectFit: "contain" }}
-          alt="EFASCondoSys"
+          style={{ height: "42px", width: "auto", objectFit: "contain" }}
+          alt={COMPANY_NAME}
         />
       </div>
     </div>
@@ -104,7 +105,7 @@ export const PDFHeaderComponent = ({ condoId }: PDFHeaderProps) => {
 
 // Función simple para generar el HTML (usada en el PDF)
 export const PDFHeader = (condoId: string, condominioData?: any) => {
-  const systemLogo = "/logos/efascondosys-logo.png";
+  const systemLogo = SYSTEM_LOGO;
   const nombre = condominioData?.nombre || condominioData?.name || "CONJUNTO RESIDENCIAL EL VALLE";
   const rif = condominioData?.rif || "J-40587208-0";
   const logo = condominioData?.logo || "";
@@ -120,7 +121,7 @@ export const PDFHeader = (condoId: string, condominioData?: any) => {
           <div style="font-size: 9px; color: #64748b; font-weight: 600;">RIF: ${rif}</div>
         </div>
       </div>
-      <div><img src="${systemLogo}" style="height: 50px; width: auto; object-fit: contain;" alt="EFASCondoSys"/></div>
+      <div><img src="${systemLogo}" style="height: 42px; width: auto; object-fit: contain;" alt="${COMPANY_NAME}"/></div>
     </div>
   `;
 };

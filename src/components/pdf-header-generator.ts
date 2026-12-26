@@ -1,3 +1,5 @@
+import { COMPANY_NAME, SYSTEM_LOGO } from '@/lib/constants';
+
 interface PDFHeaderProps {
     companyInfo: {
         nombre: string;
@@ -9,7 +11,7 @@ interface PDFHeaderProps {
 }
 
 export const generatePDFHeader = ({ companyInfo, title, subtitle }: PDFHeaderProps): string => {
-    const logoUrl = companyInfo?.logo || "/logos/efascondosys-logo.png";
+    const logoUrl = companyInfo?.logo || SYSTEM_LOGO;
     const nombre = companyInfo?.nombre || "CONDOMINIO";
     const rif = companyInfo?.rif || "";
 
@@ -25,7 +27,7 @@ export const generatePDFHeader = ({ companyInfo, title, subtitle }: PDFHeaderPro
                 </div>
             </div>
             <div>
-                <img src="/logos/efascondosys-logo.png" style="height: 45px; width: auto; object-fit: contain;" alt="EFASCondoSys" />
+                <img src="${SYSTEM_LOGO}" style="height: 40px; width: auto; object-fit: contain;" alt="${COMPANY_NAME}" />
             </div>
         </div>
         <div style="text-align: center; margin-bottom: 20px;">

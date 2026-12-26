@@ -12,7 +12,7 @@ export default function OnboardingPage() {
         <CardHeader className="text-center">
           <div className="mx-auto mb-3"><Building2 className="h-10 w-10 text-primary" /></div>
           <CardTitle>Activación de condominio</CardTitle>
-          <CardDescription>El alta y aprovisionamiento de bases de datos se gestiona desde EFAS CondoSys.</CardDescription>
+          <CardDescription>El alta y aprovisionamiento de bases de datos se gestiona desde CondoNEXO.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 text-sm text-muted-foreground">
           <p>El sistema crea una base de datos Turso independiente para cada condominio y registra al administrador inicial de forma segura.</p>

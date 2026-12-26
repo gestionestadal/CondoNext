@@ -31,8 +31,9 @@ import {
 } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/hooks/use-auth';
-import { signOutSession } from '@/lib/turso/session-client';
-import { auth } from '@/lib/turso/connection';
+import { signOut } from 'firebase/auth';
+import { auth } from '@/lib/firebase';
+import { COMPANY_NAME, SYSTEM_LOGO } from '@/lib/constants';
 
 interface NavItem {
   title: string;
@@ -88,7 +89,7 @@ export function AppSidebar() {
 
   const handleLogout = async () => {
     try {
-      await signOutSession(auth);
+      await signOut(auth);
       router.push('/welcome');
     } catch (error) {
       console.error('Error al cerrar sesión:', error);
@@ -98,13 +99,8 @@ export function AppSidebar() {
   const SidebarContent = () => (
     <div className="flex h-full flex-col bg-gradient-to-b from-slate-900 to-slate-800">
       <div className="flex h-16 items-center justify-between px-6 border-b border-white/10">
-        <div className="flex items-center gap-2">
-          <div className="bg-primary p-1.5 rounded-lg">
-            <Building2 className="h-5 w-5 text-slate-900" />
-          </div>
-          <span className="font-black text-white text-lg tracking-tighter italic">
-            EFAS<span className="text-primary">CondoSys</span>
-          </span>
+        <div className="rounded-xl bg-white px-3 py-1.5 shadow-sm">
+          <img src={SYSTEM_LOGO} alt={COMPANY_NAME} className="h-8 w-auto object-contain" />
         </div>
         {isMobile && (
           <Button
@@ -160,8 +156,8 @@ export function AppSidebar() {
           Cerrar Sesión
         </Button>
         <div className="pt-4 text-center">
-          <p className="text-[8px] font-black uppercase text-white/20 tracking-widest">
-            EFAS CondoSys © 2026
+          <p className="text-[8px] font-black uppercase text-white/30 tracking-widest">
+            {COMPANY_NAME} © {new Date().getFullYear()}
           </p>
         </div>
       </div>

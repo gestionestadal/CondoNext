@@ -86,10 +86,10 @@ self.addEventListener('push', (event) => {
   try {
     data = event.data ? event.data.json() : {};
   } catch (e) {
-    data = { title: 'EFAS CondoSys', body: event.data ? event.data.text() : 'Nueva actualización' };
+    data = { title: 'CondoNEXO', body: event.data ? event.data.text() : 'Nueva actualización' };
   }
 
-  const title = data.title || 'Notificación EFAS';
+  const title = data.title || 'Notificación CondoNEXO';
   const options = {
     body: data.body || 'Tienes una nueva actualización en tu condominio.',
     icon: '/icon-192x192.png',

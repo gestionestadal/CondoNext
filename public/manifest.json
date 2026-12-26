@@ -1,13 +1,13 @@
 {
-  "name": "EFAS CondoSys",
-  "short_name": "EFAS",
-  "description": "Gestión Inteligente de Condominios",
-  "theme_color": "#0284c7",
+  "name": "CondoNEXO",
+  "short_name": "CondoNEXO",
+  "description": "Administradora de condominios — Cobranza multidivisa, pagos, balances y reportes en tiempo real.",
+  "theme_color": "#0057B8",
   "background_color": "#ffffff",
   "display": "standalone",
   "orientation": "portrait",
   "scope": "/",
-  "start_url": "/auth/login?role=admin",
+  "start_url": "/login?role=admin",
   "id": "/?source=pwa",
   "icons": [
     {
@@ -32,10 +32,10 @@
   "screenshots": [
     {
       "src": "/og-banner.png",
-      "sizes": "1280x720",
+      "sizes": "1200x630",
       "type": "image/png",
       "form_factor": "wide",
-      "label": "Panel de Administración EFAS"
+      "label": "CondoNEXO — Administradora de condominios"
     }
   ],
   "categories": ["business", "productivity", "utilities"]

@@ -153,7 +153,7 @@ const generateBalanceHTML = (
                     <div class="logo-circle"><img src="${condominioLogo}" alt="${condominioNombre}" onerror="this.style.display='none'"></div>
                     <div><div class="condominio-nombre">${condominioNombre}</div><div class="condominio-rif">RIF: ${condominioRif}</div></div>
                 </div>
-                <div><img class="system-logo" src="/logos/efascondosys-logo.png" alt="EFASCondoSys"></div>
+                <div><img class="system-logo" src="/logo.png" alt="CondoNEXO"></div>
             </div>
             <div class="title-section"><h1>BALANCE DE INGRESOS Y EGRESOS</h1></div>
             <div class="info-row">

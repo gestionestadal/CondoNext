@@ -115,14 +115,8 @@ const CustomHeader = ({
   return (
     <header className="sticky top-4 z-10 mx-4 flex h-20 items-center justify-between gap-2 rounded-xl border bg-card/80 px-4 shadow-lg backdrop-blur-sm sm:px-6 text-card-foreground">
       <div className="flex items-center gap-4">
-        <div className="flex flex-col">
-          <h1 className="text-2xl font-black italic uppercase tracking-tighter">
-              <span className="text-primary">EFAS</span>
-              <span className="text-foreground">CONDOSYS</span>
-          </h1>
-          <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground opacity-80 leading-tight">
-            Sistema de Autogestión de Condominios
-          </span>
+        <div className="rounded-xl bg-white px-3 py-1.5 shadow-sm border">
+          <img src={SYSTEM_LOGO} alt={COMPANY_NAME} className="h-9 md:h-10 w-auto object-contain" />
         </div>
 
         {bcvLogoUrl && activeRate && (
@@ -203,16 +197,8 @@ const CustomHeader = ({
           <SheetContent side="right" className="w-[300px] overflow-y-auto">
             <SheetHeader className="text-left border-b pb-6">
               <SheetTitle>
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-full overflow-hidden bg-white border p-1 shadow-sm flex items-center justify-center">
-                    <img src={avatarSrc} alt="Logo" className="w-full h-full object-contain" />
-                  </div>
-                  <div className="flex flex-col leading-none">
-                    <div className="flex items-center gap-0.5">
-                      <span className="font-black text-xl text-primary">EFAS</span>
-                      <span className="font-bold text-xl text-foreground">CondoSys</span>
-                    </div>
-                  </div>
+                <div className="rounded-xl bg-white px-3 py-2 border shadow-sm inline-flex items-center justify-center">
+                  <img src={SYSTEM_LOGO} alt={COMPANY_NAME} className="h-9 w-auto object-contain" />
                 </div>
               </SheetTitle>
             </SheetHeader>
@@ -269,12 +255,11 @@ export function DashboardLayout({
   
   if (loading) {
     return (
-      <div className="h-screen w-screen bg-background flex flex-col items-center justify-center gap-4">
-        <Loader2 className="animate-spin h-12 w-12 text-primary"/>
-        <div className="flex items-center gap-1 text-lg font-black uppercase tracking-widest animate-pulse">
-            <span className="text-primary">EFAS</span>
-            <span className="text-foreground">CondoSys</span>
+      <div className="h-screen w-screen bg-background flex flex-col items-center justify-center gap-4 px-6">
+        <div className="rounded-2xl bg-white px-5 py-3 shadow-lg">
+          <img src={SYSTEM_LOGO} alt={COMPANY_NAME} className="h-11 w-auto object-contain" />
         </div>
+        <Loader2 className="animate-spin h-9 w-9 text-[#0070E0]"/>
       </div>
     );
   }
@@ -291,14 +276,12 @@ export function DashboardLayout({
         {children}
       </main>
       <footer className="p-8 text-center border-t bg-card/50">
-        <div className="flex flex-col items-center gap-1">
-          <div className="flex items-center gap-1 text-base">
-            <span className="font-black text-primary">EFAS</span>
-            <span className="font-bold text-foreground">CondoSys</span>
-            <span className="text-muted-foreground ml-1 text-xs">© {new Date().getFullYear()}</span>
+        <div className="flex flex-col items-center gap-2">
+          <div className="rounded-lg bg-white px-3 py-1.5 shadow-sm">
+            <img src={SYSTEM_LOGO} alt={COMPANY_NAME} className="h-7 w-auto object-contain" />
           </div>
-          <p className="text-[10px] text-muted-foreground uppercase tracking-[0.25em] font-black">
-            Sistema de Autogestión de Condominios
+          <p className="text-[10px] text-muted-foreground uppercase tracking-[0.2em] font-black">
+            {COMPANY_NAME} © {new Date().getFullYear()}
           </p>
         </div>
       </footer>

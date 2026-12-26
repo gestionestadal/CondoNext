@@ -160,7 +160,7 @@ export default function Header() {
           {condoLogo ? (
             <img src={condoLogo} alt={info?.name || info?.nombre || 'Logo del condominio'} className="h-full w-full object-cover" />
           ) : (
-            <img src={SYSTEM_LOGO} alt="EFAS Logo" className="h-full w-full object-cover p-1" />
+            <img src="/icon-emblem.png" alt="CondoNEXO" className="h-full w-full object-contain p-1" />
           )}
         </div>
 
