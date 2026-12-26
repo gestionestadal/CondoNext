@@ -41,6 +41,8 @@ jobs:
           fi
       - name: TypeScript check
         run: npm run typecheck
+      - name: Turso query cursor tests
+        run: npm run test:turso
       - name: Service worker syntax check
         run: node --check public/sw.js
       - name: Production build
