@@ -58,9 +58,9 @@ test('snapshot cursors use all ordered fields and preserve descending direction'
   mockDocuments();
   const items = collection(getDocumentStore(), 'items');
   const initial = await getDocs(query(items, orderBy('group'), orderBy('rank', 'desc')));
-  const cursor = initial.docs.find((doc) => doc.id === 'c');
+  const cursor = initial.docs.find((doc) => doc.id === 'a');
   assert.ok(cursor);
 
   const after = await getDocs(query(items, orderBy('group'), orderBy('rank', 'desc'), startAfter(cursor)));
-  assert.deepEqual(after.docs.map((doc) => doc.id), ['b', 'a']);
+  assert.deepEqual(after.docs.map((doc) => doc.id), ['d', 'c']);
 });
