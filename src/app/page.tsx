@@ -1,7 +1,6 @@
 
 'use client';
 
-import Link from 'next/link';
 import { Wallet, LayoutDashboard, ShieldCheck, ArrowRight, Zap } from 'lucide-react';
 import { COMPANY_NAME, SYSTEM_LOGO } from '@/lib/constants';
 import Image from 'next/image';
@@ -22,12 +21,12 @@ export default function LandingPage() {
         </div>
 
         <div className="flex items-center gap-4">
-          <Link
+          <a
             href="/welcome"
             className="inline-flex items-center justify-center rounded-full bg-[#F28705] hover:bg-[#d17504] text-white px-6 md:px-8 h-10 font-bold text-xs uppercase tracking-widest transition-all shadow-lg shadow-orange-500/20 active:scale-95"
           >
             Ingresar
-          </Link>
+          </a>
         </div>
       </header>
 
@@ -62,18 +61,18 @@ export default function LandingPage() {
         </p>
 
         <div className="flex flex-col sm:flex-row gap-5">
-          <Link
+          <a
             href="/welcome"
             className="inline-flex items-center justify-center h-14 md:h-16 px-10 md:px-12 rounded-2xl bg-white text-black hover:bg-slate-200 font-black uppercase italic text-base md:text-lg transition-transform hover:-translate-y-1"
           >
             Comenzar Ahora
-          </Link>
-          <Link
+          </a>
+          <a
             href="/welcome"
             className="inline-flex items-center justify-center h-14 md:h-16 px-10 md:px-12 rounded-2xl border border-white/10 bg-white/5 hover:bg-white/10 font-black uppercase italic text-white text-base md:text-lg transition-transform hover:-translate-y-1"
           >
             Saber más <ArrowRight className="ml-2 h-5 w-5 text-[#F28705]" />
-          </Link>
+          </a>
         </div>
       </main>
 
