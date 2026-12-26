@@ -6,7 +6,7 @@ on:
       - main
       - 'freebuff/**'
       - 'audit/**'
-      - 'feature/**'
+      - 'feature/**' # Includes isolated feature branches for typecheck and build validation
   pull_request:
     branches:
       - main
