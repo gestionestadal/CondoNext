@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Building2, CheckCircle2, Loader2, Send, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -16,7 +16,7 @@ export default function SalesPage(){
   const [form,setForm]=useState({condoName:'',contactName:'',email:'',phone:'',message:''});
   const {toast}=useToast();
   useEffect(()=>{fetch('/api/crm/plans',{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.error||'No se pudieron cargar los planes.');setPlans(d.plans||[]);if(d.plans?.length)setSelected(d.plans[0].id);}).catch(e=>toast({variant:'destructive',title:'Planes no disponibles',description:e.message})).finally(()=>setLoading(false));},[toast]);
-  const submit=async(e:React.FormEvent)=>{e.preventDefault();setSending(true);try{const r=await fetch('/api/crm/plans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...form,planId:selected})});const d=await r.json();if(!r.ok)throw new Error(d.error||'No se pudo enviar.');toast({title:'Solicitud recibida',description:d.message});setForm({condoName:'',contactName:'',email:'',phone:'',message:''});}catch(error:any){toast({variant:'destructive',title:'No se pudo enviar',description:error.message});}finally{setSending(false);}};
+  const submit=async(e:FormEvent)=>{e.preventDefault();setSending(true);try{const r=await fetch('/api/crm/plans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...form,planId:selected})});const d=await r.json();if(!r.ok)throw new Error(d.error||'No se pudo enviar.');toast({title:'Solicitud recibida',description:d.message});setForm({condoName:'',contactName:'',email:'',phone:'',message:''});}catch(error:any){toast({variant:'destructive',title:'No se pudo enviar',description:error.message});}finally{setSending(false);}};
   const format=(p:Plan)=>new Intl.NumberFormat('es-VE',{style:'currency',currency:p.currency,maximumFractionDigits:2}).format(p.price);
   return <main className="min-h-screen bg-[#10141c] px-4 py-12 text-white">
     <div className="mx-auto max-w-6xl">
