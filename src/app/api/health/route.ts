@@ -62,7 +62,7 @@ export async function GET() {
       ok,
       saasReady,
       saasWarnings,
-      tenantIsolationMode: provisioningConfigured ? 'database-per-condominium' : 'shared-database-fallback',
+      tenantProvisioningMode: provisioningConfigured ? 'automatic-database-per-condominium' : 'shared-database-fallback',
       edition: editionInfo.edition,
       demoMode: editionInfo.demoMode,
       demoReadOnly: editionInfo.demoReadOnly,
