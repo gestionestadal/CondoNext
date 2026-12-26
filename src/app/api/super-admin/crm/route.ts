@@ -77,10 +77,17 @@ export async function GET() {
       id: String(r[0]), condoId: String(r[1]), condoName: String(r[2] || r[1]),
       planId: String(r[3]), planName: String(r[4] || r[3]), startsAt: String(r[5]),
       endsAt: String(r[6]), paymentId: String(r[7]),
-      status: new Date(String(r[6])).getTime() < now ? 'expired' : 'active'
+      status: new Date(String(r[5])).getTime() > now ? 'scheduled' : new Date(String(r[6])).getTime() < now ? 'expired' : 'active'
     }));
     const latestByCondo = new Map<string, (typeof subscriptionRows)[number]>();
-    for (const subscription of subscriptionRows) if (!latestByCondo.has(subscription.condoId)) latestByCondo.set(subscription.condoId, subscription);
+    const priority = (status: string) => status === 'active' ? 3 : status === 'scheduled' ? 2 : 1;
+    for (const subscription of subscriptionRows) {
+      const existing = latestByCondo.get(subscription.condoId);
+      if (!existing || priority(subscription.status) > priority(existing.status) ||
+          (subscription.status === existing.status && subscription.startsAt > existing.startsAt)) {
+        latestByCondo.set(subscription.condoId, subscription);
+      }
+    }
     const currentSubscriptions = Array.from(latestByCondo.values());
     const paymentRows = payments.rows.map((r) => ({
       id: String(r[0]), condoId: String(r[1]), planId: String(r[2]), amount: Number(r[3]),
