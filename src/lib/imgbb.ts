@@ -1,4 +1,4 @@
-import { getStorage, ref, uploadBytes, getDownloadURL } from '@/lib/turso/storage-compat';
+import { getStorage, ref, saveFile, getFileUrl } from '@/lib/turso/file-store';
 import { compressImageAsBlob } from '@/lib/utils';
 
 // Nombre histórico conservado para no romper pantallas; los archivos ahora se guardan en la base SQLite local del condominio.
@@ -17,9 +17,9 @@ export async function uploadToImgbb(file: File, shared = false): Promise<string 
     const key=typeof crypto!=='undefined'&&'randomUUID'in crypto?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
     const safeName=(file.name||'imagen.jpg').replace(/[^a-zA-Z0-9._-]/g,'_').slice(-70);
     const path=(shared?'public/media/':'receipts/')+key+'-'+safeName;
-    const storageRef=ref(getStorage(),path);
-    const uploaded=await uploadBytes(storageRef,compressed,{contentType:'image/jpeg'});
-    return await getDownloadURL(uploaded.ref);
+    const storageRef=fileRef(getStorage(),path);
+    const uploaded=await saveFile(storageRef,compressed,{contentType:'image/jpeg'});
+    return await getFileUrl(uploaded.ref);
   } catch(error) {
     console.error('Error guardando imagen en la base local:',error);
     return null;

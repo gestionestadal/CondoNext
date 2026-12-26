@@ -1,5 +1,5 @@
-import { db } from '@/lib/firebase';
-import { collection, addDoc, query, where, getDocs, orderBy, Timestamp, serverTimestamp } from 'firebase/firestore';
+import { db } from '@/lib/turso/connection';
+import { collection, addDoc, query, where, getDocs, orderBy, Timestamp, serverTimestamp } from '@/lib/turso/document-store';
 
 export interface ExtraordinaryTransaction {
     id?: string;
