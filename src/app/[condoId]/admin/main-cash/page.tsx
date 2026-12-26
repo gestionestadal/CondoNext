@@ -3,8 +3,8 @@
 
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import React, { useState, useEffect, useMemo, use } from 'react';
-import { db } from '@/lib/firebase';
-import { collection, query, orderBy, onSnapshot, addDoc, deleteDoc, doc, Timestamp, writeBatch, where, getDocs } from 'firebase/firestore';
+import { db } from '@/lib/turso/connection';
+import { collection, query, orderBy, subscribe, addDoc, deleteDoc, doc, Timestamp, writeBatch, where, getDocs } from '@/lib/turso/document-store';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { 
@@ -65,12 +65,12 @@ export default function MainCashManager({ params }: { params: Promise<{ condoId:
     useEffect(() => {
         if (!workingCondoId) return;
 
-        const unsubManual = onSnapshot(
+        const unsubManual = subscribe(
             query(collection(db, 'condominios', workingCondoId, 'cajaPrincipal_movimientos'), orderBy('date', 'desc')),
             (snap) => setManualMovements(snap.docs.map(d => ({ id: d.id, ...d.data() } as Transaction)))
         );
 
-        const unsubPayments = onSnapshot(
+        const unsubPayments = subscribe(
             query(collection(db, 'condominios', workingCondoId, 'payments'), 
                   where('paymentMethod', '==', 'efectivo_bs'), 
                   where('status', '==', 'aprobado')),

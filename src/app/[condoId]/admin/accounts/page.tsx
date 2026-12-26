@@ -1,12 +1,12 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, use } from 'react';
-import { db } from '@/lib/firebase';
+import { db } from '@/lib/turso/connection';
 import { 
     collection, 
     query, 
     orderBy, 
-    onSnapshot, 
+    subscribe, 
     doc, 
     runTransaction, 
     Timestamp, 
@@ -18,7 +18,7 @@ import {
     getDocs,
     where,
     getDoc
-} from 'firebase/firestore';
+} from '@/lib/turso/document-store';
 import { format, startOfMonth, endOfMonth } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { 
@@ -170,7 +170,7 @@ export default function AccountsPage({ params }: { params: Promise<{ condoId: st
             collection(db, 'condominios', condoId, 'extraordinary_campaigns'),
             where('status', '==', 'active')
         );
-        const unsub = onSnapshot(campaignsQuery, (snap) => {
+        const unsub = subscribe(campaignsQuery, (snap) => {
             setActiveCampaigns(snap.docs.map(d => ({ id: d.id, ...d.data() } as ExtraordinaryCampaign)));
         });
         return () => unsub();
@@ -178,12 +178,12 @@ export default function AccountsPage({ params }: { params: Promise<{ condoId: st
 
     useEffect(() => {
         if (!condoId || condoId === "[condoId]") return;
-        const unsubAccounts = onSnapshot(collection(db, 'condominios', condoId, 'cuentas'), (snap) => {
+        const unsubAccounts = subscribe(collection(db, 'condominios', condoId, 'cuentas'), (snap) => {
             setAccounts(snap.docs.map(d => ({ id: d.id, ...d.data() } as Account)));
             setLoading(false);
         });
         const qTx = query(collection(db, 'condominios', condoId, 'transacciones'), orderBy('fecha', 'desc'));
-        const unsubTx = onSnapshot(qTx, (snap) => {
+        const unsubTx = subscribe(qTx, (snap) => {
             setTransactions(snap.docs.map(d => ({ id: d.id, ...d.data() } as any)).map(tx => ({
                 ...tx,
                 descripcion: tx.descripcion || tx.description || 'SIN CONCEPTO'

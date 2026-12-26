@@ -7,8 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
-import { db } from '@/lib/firebase';
-import { doc, getDoc, setDoc, onSnapshot, updateDoc, arrayUnion, arrayRemove } from 'firebase/firestore';
+import { db } from '@/lib/turso/connection';
+import { doc, getDoc, setDoc, subscribe, updateDoc, arrayUnion, arrayRemove } from '@/lib/turso/document-store';
 import { Loader2, Save, Upload, DollarSign, KeyRound, PlusCircle, Building2, MoreHorizontal, Edit, Trash2, Landmark, Smartphone, Copy, Check, RefreshCw } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -100,7 +100,7 @@ export default function SettingsPage() {
 
   const inputStyle = "rounded-xl h-12 bg-input border-border font-bold text-foreground placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-primary";
 
-  // Cargar configuración desde Firestore
+  // Cargar configuración desde base de datos
   useEffect(() => {
     if (!workingCondoId) {
       setLoading(false);
@@ -110,7 +110,7 @@ export default function SettingsPage() {
     setLoading(true);
     const docRef = doc(db, 'condominios', workingCondoId, 'config', 'mainSettings');
   
-    const unsubscribe = onSnapshot(docRef, async (snapshot) => {
+    const unsubscribe = subscribe(docRef, async (snapshot) => {
       if (snapshot.exists()) {
         const data = snapshot.data();
         setSettings({

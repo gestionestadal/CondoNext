@@ -9,8 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
 import { Loader2, MailQuestion } from 'lucide-react';
-import { sendPasswordResetEmail } from 'firebase/auth';
-import { auth } from '@/lib/firebase';
+import { requestPasswordReset } from '@/lib/turso/session-client';
 import Link from 'next/link';
 
 export default function ForgotPasswordPage() {
@@ -33,7 +32,7 @@ export default function ForgotPasswordPage() {
 
         setLoading(true);
         try {
-            await sendPasswordResetEmail(auth, email);
+            await requestPasswordReset(email);
             toast({
                 title: 'Correo Enviado',
                 description: 'Se ha enviado un enlace para restablecer su contraseña a su correo electrónico.',
@@ -43,7 +42,7 @@ export default function ForgotPasswordPage() {
         } catch (error: any) {
             console.error("Password reset error:", error);
             let description = 'Ocurrió un error inesperado.';
-            if (error.code === 'auth/user-not-found' || error.code === 'auth/invalid-email') {
+            if (error.code === 'session/user-not-found' || error.code === 'session/invalid-email') {
                 description = 'No se encontró un usuario con ese correo electrónico.';
             }
             toast({

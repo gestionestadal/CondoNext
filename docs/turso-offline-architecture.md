@@ -1,25 +1,35 @@
-# EFAS CondoSys: persistencia SQLite local + operación offline
+# CondoNext: arquitectura SaaS con Turso y operación offline
 
-## Contrato de datos
-- La base SQLite local del servidor es la autoridad para usuarios, permisos, cuotas, pagos, recibos, gastos, auditoría y configuración.
-- La base local del navegador es una cola temporal y una copia de lectura explícitamente marcada como posiblemente desactualizada; nunca se presenta como confirmación del servidor.
-- Cada condominio se aísla con un identificador de tenant validado en el servidor dentro de la misma base SQLite local.
-- El archivo SQLite y la firma de sesión existen únicamente en el servidor.
+## Fuente única de persistencia
 
-## Flujo de una operación offline
-1. Validar en cliente lo que se pueda validar sin autoridad del servidor y generar una clave de idempotencia estable.
-2. Guardar la intención en IndexedDB antes de confirmar al usuario que quedó guardada localmente.
-3. Mostrar estado Pendiente y evitar afirmar que el pago quedó registrado definitivamente.
-4. Al recuperar conectividad, enviar operaciones ordenadas al API autenticado; el API valida tenant, permisos y reglas financieras y aplica la clave de idempotencia en una transacción SQLite.
-5. Borrar la entrada local solo después de la confirmación del servidor. Los conflictos se conservan para revisión y los errores se reintentan sin duplicar movimientos.
+Turso/libSQL es la única base de datos de la aplicación. No se utilizan bases locales del servidor, proveedores alternativos de base de datos ni servicios externos de autenticación o almacenamiento.
 
-## Límites de seguridad e integridad
-- No encolar contraseñas, credenciales, tokens ni secretos.
-- No confiar en roles, condoId ni saldos suministrados por el cliente; el servidor los vuelve a comprobar.
-- Un pago offline es una intención pendiente, no un pago confirmado. No emitir recibos fiscales/definitivos ni aprobar acciones que requieren estado global actual hasta confirmación del servidor.
-- El navegador puede borrar el almacenamiento local; no prometer que un dispositivo es un respaldo.
-- IndexedDB no se comparte automáticamente entre dispositivos. Cada dispositivo sincroniza su propia cola.
-- Service Worker Background Sync no está disponible en todos los navegadores. La sincronización debe activarse también al abrir la aplicación, en el evento online y al recuperar el foco.
+- El registro SaaS central administra condominios, usuarios, estado, planes y credenciales cifradas de las bases tenant.
+- Cada condominio debe tener su propia base de datos Turso, aprovisionada mediante la API de Turso.
+- Las sesiones se firman y validan en el servidor mediante `SESSION_SECRET`; las contraseñas se verifican contra hashes almacenados en Turso.
+- Los documentos operativos, pagos, recibos, gastos, auditoría y configuración se persisten en la base Turso asignada al condominio.
+- Los archivos adjuntos se almacenan como registros de archivo asociados al tenant en Turso; ningún bucket externo participa en la persistencia.
 
-## Estado de implementación de esta rama
-La rama ya cuenta con cola IndexedDB, API de sincronización con clave idempotente y conexión global desde el proveedor de autenticación para reintentar cuando vuelve la conexión, al abrir la aplicación y al recuperar el foco. El remitente verifica que la operación pertenece al usuario de la sesión y conserva conflictos/errores en la cola. Esto no equivale a sincronización garantizada con la aplicación cerrada, ni a una señal visual completa para el usuario. Siguen pendientes la migración funcional de pantallas, operaciones financieras relacionales/transaccionales y pruebas de integración/aislamiento antes de producción.
+## Caché y operación offline
+
+IndexedDB es exclusivamente una caché temporal y una cola de operaciones pendientes del navegador. No es una base de datos maestra, no autentica usuarios y no sustituye a Turso.
+
+1. Validar en cliente los datos que puedan verificarse localmente.
+2. Guardar la intención offline con una clave de idempotencia estable.
+3. Mostrar el estado pendiente; nunca presentar una operación no sincronizada como pago confirmado.
+4. Al recuperar conectividad, enviar las operaciones al API autenticado.
+5. El servidor vuelve a validar sesión, rol, tenant, permisos, versión e idempotencia antes de escribir en Turso.
+6. Retirar la operación de la cola solo después de recibir confirmación del servidor.
+
+## Integridad y aislamiento
+
+- No encolar contraseñas, tokens ni credenciales.
+- No confiar en el `condoId`, el rol ni los saldos enviados por el navegador.
+- Las escrituras financieras requieren control de versión e idempotencia.
+- Un tenant nunca puede consultar ni modificar datos de otro tenant.
+- Demo y Completa deben usar registros y credenciales Turso independientes.
+- IndexedDB puede borrarse y no es un respaldo. Los respaldos y restauraciones deben ejecutarse desde Turso.
+
+## Estado
+
+La aplicación ya cuenta con un registro SaaS, aprovisionamiento de bases tenant, API de datos, sesión propia, cola offline e idempotencia. Antes de producción deben completarse pruebas de aislamiento, concurrencia, operaciones financieras, restauración de respaldos y recuperación de conflictos.

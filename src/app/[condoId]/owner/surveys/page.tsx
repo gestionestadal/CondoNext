@@ -7,8 +7,8 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
-import { collection, onSnapshot, doc, runTransaction, query, orderBy, Timestamp, where } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { collection, subscribe, doc, runTransaction, query, orderBy, Timestamp, where } from '@/lib/turso/document-store';
+import { db } from '@/lib/turso/connection';
 import { useAuth } from '@/hooks/use-auth';
 import { Loader2, CheckSquare, Vote, BarChart3, Users, Lock, Timer, Play, CalendarOff, ArrowLeft } from 'lucide-react';
 import { Progress } from '@/components/ui/progress';
@@ -82,7 +82,7 @@ export default function OwnerSurveysPage() {
         }
 
         const surveysQuery = query(collection(db, "condominios", activeCondoId, "surveys"), orderBy("createdAt", "desc"));
-        const surveysUnsubscribe = onSnapshot(surveysQuery, (snapshot) => {
+        const surveysUnsubscribe = subscribe(surveysQuery, (snapshot) => {
             const surveysData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Survey));
             setSurveys(surveysData);
             setLoading(false);
@@ -92,7 +92,7 @@ export default function OwnerSurveysPage() {
         });
 
         const responsesQuery = query(collection(db, "condominios", activeCondoId, "survey_responses"), where("userId", "==", user.uid));
-        const responsesUnsubscribe = onSnapshot(responsesQuery, (snapshot) => {
+        const responsesUnsubscribe = subscribe(responsesQuery, (snapshot) => {
             const votes: { [key: string]: SurveyResponse } = {};
             snapshot.forEach(doc => {
                 const data = doc.data() as SurveyResponse;

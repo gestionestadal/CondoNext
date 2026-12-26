@@ -2,9 +2,9 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, use, useCallback } from 'react';
-import { db, storage } from '@/lib/firebase';
-import { collection, query, orderBy, onSnapshot, addDoc, deleteDoc, doc, Timestamp, writeBatch, where, getDocs } from 'firebase/firestore';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { db, fileStore } from '@/lib/turso/connection';
+import { collection, query, orderBy, subscribe, addDoc, deleteDoc, doc, Timestamp, writeBatch, where, getDocs } from '@/lib/turso/document-store';
+import { fileRef, saveFile, getFileUrl } from '@/lib/turso/file-store';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { 
@@ -115,12 +115,12 @@ export default function PettyCashManager({ params }: { params: Promise<{ condoId
             orderBy('date', 'desc')
         );
 
-        const unsubTx = onSnapshot(transactionsQuery, (snapshot) => {
+        const unsubTx = subscribe(transactionsQuery, (snapshot) => {
             setTransactions(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Transaction)));
             setLoading(false);
         });
 
-        const unsubRep = onSnapshot(replenishmentsQuery, (snapshot) => {
+        const unsubRep = subscribe(replenishmentsQuery, (snapshot) => {
             setReplenishments(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Replenishment)));
         });
 
@@ -241,9 +241,9 @@ export default function PettyCashManager({ params }: { params: Promise<{ condoId
                 
                 let receiptUrl = "";
                 if (dialogReceiptFile) {
-                    const storageRef = ref(storage, `condos/${workingCondoId}/caja_chica/${Date.now()}_${dialogReceiptFile.name}`);
-                    const uploadTask = await uploadBytes(storageRef, dialogReceiptFile);
-                    receiptUrl = await getDownloadURL(uploadTask.ref);
+                    const storageRef = fileRef(fileStore, `condos/${workingCondoId}/caja_chica/${Date.now()}_${dialogReceiptFile.name}`);
+                    const uploadTask = await saveFile(storageRef, dialogReceiptFile);
+                    receiptUrl = await getFileUrl(uploadTask.ref);
                 }
 
                 const newExpense: Expense = {

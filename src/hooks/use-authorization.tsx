@@ -1,8 +1,8 @@
 "use client";
 
 import React, { createContext, useContext, useState, useCallback, ReactNode } from 'react';
-import { doc, getDoc, addDoc, collection, serverTimestamp } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { doc, getDoc, addDoc, collection, serverTimestamp } from '@/lib/turso/document-store';
+import { db } from '@/lib/turso/connection';
 import { AuthorizationModal } from '@/components/authorization-modal';
 import { useToast } from './use-toast';
 import { useAuth } from './use-auth';

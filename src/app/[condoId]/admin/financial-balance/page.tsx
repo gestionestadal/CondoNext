@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, use } from 'react';
-import { db } from '@/lib/firebase';
-import { collection, query, where, getDocs, doc, setDoc, serverTimestamp, getDoc, onSnapshot, orderBy } from 'firebase/firestore';
+import { db } from '@/lib/turso/connection';
+import { collection, query, where, getDocs, doc, setDoc, serverTimestamp, getDoc, subscribe, orderBy } from '@/lib/turso/document-store';
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from "@/components/ui/button";
@@ -275,7 +275,7 @@ export default function FinancialBalancePage({ params }: { params: Promise<{ con
     useEffect(() => {
         if (!workingCondoId) return;
         
-        const unsubCuentas = onSnapshot(collection(db, 'condominios', workingCondoId, 'cuentas'), (snap) => {
+        const unsubCuentas = subscribe(collection(db, 'condominios', workingCondoId, 'cuentas'), (snap) => {
             const data: FinancialAccount[] = snap.docs.map(d => {
                 const docData = d.data();
                 return { id: d.id, nombre: (docData.nombre || 'SIN NOMBRE').toString(), saldoActual: Number(docData.saldoActual || 0), tipo: docData.tipo };

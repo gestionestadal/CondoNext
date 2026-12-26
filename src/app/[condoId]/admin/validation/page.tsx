@@ -2,8 +2,8 @@
 
 import { useState, useEffect, use } from 'react';
 import { useAuth } from '@/hooks/use-auth';
-import { db } from '@/lib/firebase';
-import { collection, query, where, onSnapshot, doc, updateDoc } from 'firebase/firestore';
+import { db } from '@/lib/turso/connection';
+import { collection, query, where, subscribe, doc, updateDoc } from '@/lib/turso/document-store';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -33,7 +33,7 @@ export default function ValidationPage({ params }: { params: Promise<{ condoId: 
             where("status", "==", "pending")
         );
 
-        const unsubscribe = onSnapshot(q, (snapshot) => {
+        const unsubscribe = subscribe(q, (snapshot) => {
             const users = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
             setPendingUsers(users);
             setLoading(false);

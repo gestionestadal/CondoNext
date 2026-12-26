@@ -3,8 +3,8 @@
 import { PDFContent } from "@/components/BankStatementPDF";
 import { downloadPDF } from "@/lib/print-pdf";
 import React, { useState, useEffect, useMemo } from 'react';
-import { db } from '@/lib/firebase';
-import { collection, onSnapshot, Timestamp, query, orderBy, doc, serverTimestamp, increment, runTransaction, getDocs, where, getDoc, updateDoc } from 'firebase/firestore';
+import { db } from '@/lib/turso/connection';
+import { collection, subscribe, Timestamp, query, orderBy, doc, serverTimestamp, increment, runTransaction, getDocs, where, getDoc, updateDoc } from '@/lib/turso/document-store';
 import { RefreshCw, History, Zap, Loader2, BookCopy, Download, Share2, ArrowUp, ArrowDown } from 'lucide-react';
 import { format, startOfMonth, endOfMonth } from 'date-fns';
 import { es } from 'date-fns/locale';
@@ -100,13 +100,13 @@ const AccountingPage = () => {
         if (!workingCondoId || workingCondoId === "[condoId]") return;
         setLoading(true);
         
-        const unsubAccounts = onSnapshot(collection(db, 'condominios', workingCondoId, 'cuentas'), snap => {
+        const unsubAccounts = subscribe(collection(db, 'condominios', workingCondoId, 'cuentas'), snap => {
             setAccounts(snap.docs.map(d => ({ id: d.id, ...d.data() } as Account)));
         }, (error) => {
             console.error("Accounting: Error cargando cuentas:", error.message);
         });
 
-        const unsubTx = onSnapshot(query(collection(db, 'condominios', workingCondoId, 'transacciones'), orderBy('fecha', 'asc')), snap => {
+        const unsubTx = subscribe(query(collection(db, 'condominios', workingCondoId, 'transacciones'), orderBy('fecha', 'asc')), snap => {
             const txs = snap.docs.map(d => ({ id: d.id, ...d.data() } as any)).map(tx => ({
                 ...tx,
                 descripcion: tx.descripcion || tx.description || 'SIN CONCEPTO',

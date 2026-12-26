@@ -1,12 +1,12 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, use, useCallback } from 'react';
-import { db } from '@/lib/firebase';
+import { db } from '@/lib/turso/connection';
 import { 
     collection, 
     query, 
     orderBy, 
-    onSnapshot, 
+    subscribe, 
     addDoc, 
     serverTimestamp, 
     Timestamp, 
@@ -14,7 +14,7 @@ import {
     doc,
     where,
     getDoc
-} from 'firebase/firestore';
+} from '@/lib/turso/document-store';
 import { format, startOfMonth, endOfMonth, subMonths } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { 
@@ -97,7 +97,7 @@ export default function CashVaultPage({ params }: { params: Promise<{ condoId: s
             orderBy('date', 'desc')
         );
 
-        const unsubscribe = onSnapshot(q, (snapshot) => {
+        const unsubscribe = subscribe(q, (snapshot) => {
             const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as VaultMovement));
             setMovements(data);
             setLoading(false);

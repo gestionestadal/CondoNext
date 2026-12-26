@@ -2,8 +2,8 @@
 
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { db } from '@/lib/firebase';
-import { collection, query, orderBy, onSnapshot, Timestamp } from 'firebase/firestore';
+import { db } from '@/lib/turso/connection';
+import { collection, query, orderBy, subscribe, Timestamp } from '@/lib/turso/document-store';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -51,7 +51,7 @@ export default function OwnerDocumentsPage() {
     useEffect(() => {
         if (!condoId) return;
         const q = query(collection(db, 'condominios', condoId, 'expense_support'), orderBy('fecha', 'desc'));
-        const unsubscribe = onSnapshot(q, (snap) => {
+        const unsubscribe = subscribe(q, (snap) => {
             const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as ExpenseSupport));
             setSupports(data);
             setLoading(false);

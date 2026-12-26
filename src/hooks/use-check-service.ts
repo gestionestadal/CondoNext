@@ -1,5 +1,5 @@
-import { db } from '@/lib/firebase';
-import { doc, getDoc } from 'firebase/firestore';
+import { db } from '@/lib/turso/connection';
+import { doc, getDoc } from '@/lib/turso/document-store';
 
 /**
  * Verifica si un condominio específico está activo en la gestión global del sistema.

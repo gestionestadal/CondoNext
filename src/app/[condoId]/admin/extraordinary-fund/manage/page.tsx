@@ -2,11 +2,11 @@
 
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { db } from '@/lib/firebase';
+import { db } from '@/lib/turso/connection';
 import { 
     collection, query, where, getDocs, addDoc, updateDoc, 
-    doc, getDoc, serverTimestamp, onSnapshot, Timestamp, writeBatch 
-} from 'firebase/firestore';
+    doc, getDoc, serverTimestamp, subscribe, Timestamp, writeBatch 
+} from '@/lib/turso/document-store';
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -108,7 +108,7 @@ export default function ManageExtraordinaryFundPage() {
     useEffect(() => {
         if (!condoId) return;
         const q = query(collection(db, 'condominios', condoId, ownersCollectionName), where('role', '==', 'propietario'));
-        const unsubscribe = onSnapshot(q, (snap) => {
+        const unsubscribe = subscribe(q, (snap) => {
             const ownersData = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Owner));
             setOwners(ownersData.filter(o => o.name && o.name !== 'vallecondo@gmail.com'));
         });
@@ -118,13 +118,13 @@ export default function ManageExtraordinaryFundPage() {
     useEffect(() => {
         if (!condoId) return;
         const campaignsQuery = query(collection(db, 'condominios', condoId, 'extraordinary_campaigns'));
-        const unsubCampaigns = onSnapshot(campaignsQuery, (snap) => {
+        const unsubCampaigns = subscribe(campaignsQuery, (snap) => {
             const campaignsData = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as ExtraordinaryCampaign));
             setActiveCampaigns(campaignsData.filter(c => c.status === 'active'));
             setClosedCampaigns(campaignsData.filter(c => c.status === 'closed'));
         });
         const debtsQuery = query(collection(db, 'condominios', condoId, 'owner_extraordinary_debts'));
-        const unsubDebts = onSnapshot(debtsQuery, (snap) => {
+        const unsubDebts = subscribe(debtsQuery, (snap) => {
             const debtsData = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as OwnerExtraordinaryDebt));
             setExtraordinaryDebts(debtsData);
         });

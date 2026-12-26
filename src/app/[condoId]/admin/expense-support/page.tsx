@@ -2,8 +2,8 @@
 
 import { useState, useEffect, use } from 'react';
 import { useParams } from 'next/navigation';
-import { db } from '@/lib/firebase';
-import { collection, query, orderBy, onSnapshot, addDoc, deleteDoc, doc, serverTimestamp, Timestamp, updateDoc } from 'firebase/firestore';
+import { db } from '@/lib/turso/connection';
+import { collection, query, orderBy, subscribe, addDoc, deleteDoc, doc, serverTimestamp, Timestamp, updateDoc } from '@/lib/turso/document-store';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -70,7 +70,7 @@ export default function ExpenseSupportPage() {
     useEffect(() => {
         if (!condoId) return;
         const q = query(collection(db, 'condominios', condoId, 'expense_support'), orderBy('fecha', 'desc'));
-        const unsubscribe = onSnapshot(q, (snap) => {
+        const unsubscribe = subscribe(q, (snap) => {
             const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as ExpenseSupport));
             setSupports(data);
             setLoading(false);
@@ -158,7 +158,7 @@ export default function ExpenseSupportPage() {
                 }
             }
             
-            toast.loading('Guardando en Firestore...', { id: 'upload' });
+            toast.loading('Guardando en Turso...', { id: 'upload' });
             
             await addDoc(collection(db, 'condominios', condoId, 'expense_support'), {
                 images: uploadedUrls,
