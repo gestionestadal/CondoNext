@@ -67,7 +67,7 @@ export async function GET() {
     const { url, token } = getTursoRegistryConfig();
     const [plans, payments, subscriptions, condos, requests] = await Promise.all([
       tursoExecute(url, token, 'SELECT plan_id,name,months,price,currency,active,updated_at FROM crm_plans ORDER BY months'),
-      tursoExecute(url, token, 'SELECT payment_id,condo_id,plan_id,amount,currency,method,reference,notes,status,submitted_at,reviewed_at,reviewed_by FROM crm_payments ORDER BY submitted_at DESC LIMIT 300'),
+      tursoExecute(url, token, 'SELECT p.payment_id,p.condo_id,p.plan_id,p.amount,p.currency,p.method,p.reference,p.notes,p.status,p.submitted_at,p.reviewed_at,p.reviewed_by,u.email FROM crm_payments p LEFT JOIN auth_users u ON u.user_id=p.reviewed_by ORDER BY p.submitted_at DESC LIMIT 300'),
       tursoExecute(url, token, 'SELECT s.subscription_id,s.condo_id,c.display_name,s.plan_id,p.name,s.starts_at,s.ends_at,s.payment_id FROM crm_subscriptions s LEFT JOIN condo_registry c ON c.condo_id=s.condo_id LEFT JOIN crm_plans p ON p.plan_id=s.plan_id ORDER BY s.ends_at DESC LIMIT 500'),
       tursoExecute(url, token, 'SELECT condo_id,display_name,status FROM condo_registry ORDER BY display_name'),
       tursoExecute(url, token, 'SELECT request_id,condo_name,contact_name,email,phone,plan_id,message,status,created_at FROM crm_sales_requests ORDER BY created_at DESC LIMIT 300')
@@ -86,7 +86,7 @@ export async function GET() {
       id: String(r[0]), condoId: String(r[1]), planId: String(r[2]), amount: Number(r[3]),
       currency: String(r[4]), method: String(r[5]), reference: String(r[6]), notes: String(r[7] || ''),
       status: String(r[8]), submittedAt: String(r[9]), reviewedAt: r[10] == null ? null : String(r[10]),
-      reviewedBy: r[11] == null ? null : String(r[11])
+      reviewedBy: r[11] == null ? null : String(r[11]), reviewedByEmail: r[12] == null ? null : String(r[12])
     }));
     return NextResponse.json({
       plans: plans.rows.map((r) => ({ id: String(r[0]), name: String(r[1]), months: Number(r[2]), price: Number(r[3]), currency: String(r[4]), active: Number(r[5]) === 1, updatedAt: String(r[6]) })),
