@@ -6,6 +6,7 @@ on:
       - main
       - 'freebuff/**'
       - 'audit/**'
+      - 'feature/**'
   pull_request:
     branches:
       - main
