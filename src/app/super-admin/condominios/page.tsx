@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { signOut } from 'firebase/auth';
-import { auth } from '@/lib/firebase';
+import { signOutSession } from '@/lib/turso/session-client';
+import { sessionClient } from '@/lib/turso/connection';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Building2, ArrowRight, Loader2, ShieldCheck, Plus, RefreshCw, LogOut } from 'lucide-react';
@@ -56,7 +56,7 @@ export default function SuperAdminCondosPage() {
   const handleLogout = async () => {
     setLoggingOut(true);
     try {
-      await signOut(auth);
+      await signOutSession(sessionClient);
       localStorage.removeItem('support_condo_id');
       localStorage.removeItem('support_mode_id');
       localStorage.removeItem('activeCondoId');

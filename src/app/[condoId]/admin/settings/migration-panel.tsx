@@ -9,9 +9,8 @@ interface MigrationPanelProps {
 }
 
 /**
- * Legacy Firebase-to-Firebase copy controls are intentionally disabled.
- * Each condominium must start with its own isolated Turso database; this
- * screen must never copy old tenant or financial data into the new tenant.
+ * Legacy cross-provider imports are retired; all new records are stored in Turso.
+ * Each condominium uses its assigned isolated Turso database. This screen never copies tenant or financial data between databases.
  */
 export function MigrationPanel({ condoId }: MigrationPanelProps) {
   return (
@@ -25,7 +24,7 @@ export function MigrationPanel({ condoId }: MigrationPanelProps) {
       <CardContent className="space-y-3 text-sm">
         <div className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-emerald-900">
           <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0" />
-          <p>Los datos operativos deben escribirse únicamente en la base SQLite local de este condominio.</p>
+          <p>Los datos operativos deben escribirse únicamente en la base base Turso independiente de este condominio.</p>
         </div>
         <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950">
           <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />

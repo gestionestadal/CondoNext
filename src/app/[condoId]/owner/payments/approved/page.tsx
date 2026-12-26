@@ -3,8 +3,8 @@
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
-import { db } from '@/lib/firebase';
-import { collection, query, where, onSnapshot, doc, getDoc, orderBy, getDocs } from 'firebase/firestore';
+import { db } from '@/lib/turso/connection';
+import { collection, query, where, subscribe, doc, getDoc, orderBy, getDocs } from '@/lib/turso/document-store';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -70,7 +70,7 @@ export default function ApprovedPaymentsPage() {
             orderBy('paymentDate', 'desc')
         );
 
-        const unsubscribe = onSnapshot(paymentsQuery, async (snap) => {
+        const unsubscribe = subscribe(paymentsQuery, async (snap) => {
             const paymentsData = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as ApprovedPayment));
             
             for (const payment of paymentsData) {

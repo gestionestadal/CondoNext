@@ -6,8 +6,8 @@ import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/componen
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
-import { collection, onSnapshot, addDoc, deleteDoc, doc, serverTimestamp, orderBy, query, updateDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { collection, subscribe, addDoc, deleteDoc, doc, serverTimestamp, orderBy, query, updateDoc } from '@/lib/turso/document-store';
+import { db } from '@/lib/turso/connection';
 import { PlusCircle, Loader2, Trash2, XCircle, Edit } from 'lucide-react';
 import { useAuthorization } from '@/hooks/use-authorization';
 import { compressImage } from '@/lib/utils';
@@ -49,7 +49,7 @@ export default function BillboardPage({ params }: { params: Promise<{ condoId: s
       orderBy("createdAt", "desc")
     );
 
-    const unsubscribe = onSnapshot(q, (snapshot) => {
+    const unsubscribe = subscribe(q, (snapshot) => {
       const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
       setAnuncios(data);
       setLoading(false);

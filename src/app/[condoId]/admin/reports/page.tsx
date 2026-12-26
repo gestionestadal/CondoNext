@@ -15,8 +15,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from "@/lib/utils";
 import { es } from "date-fns/locale";
 import { Calendar as CalendarIcon, Download, Search, Loader2, FileText, FileSpreadsheet, ArrowUpDown, Building, BadgeInfo, BadgeCheck, BadgeX, History, ChevronDown, ChevronRight, TrendingUp, TrendingDown, DollarSign, Receipt, Wand2, Megaphone, ArrowLeft, Trash2, MoreHorizontal, Eye } from "lucide-react";
-import { collection, getDocs, query, where, doc, getDoc, orderBy, Timestamp, addDoc, setDoc, writeBatch, deleteDoc, limit, onSnapshot } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { collection, getDocs, query, where, doc, getDoc, orderBy, Timestamp, addDoc, setDoc, writeBatch, deleteDoc, limit, subscribe } from '@/lib/turso/document-store';
+import { db } from '@/lib/turso/connection';
 import { useToast } from '@/hooks/use-toast';
 import { Calendar } from "@/components/ui/calendar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -446,11 +446,11 @@ export default function ReportsPage() {
                  setActiveRate(rate);
             }
             
-            unsubs.push(onSnapshot(savedReportsQuery, (snapshot) => {
+            unsubs.push(subscribe(savedReportsQuery, (snapshot) => {
                 setSavedIntegralReports(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as SavedIntegralReport)));
             }));
             
-            unsubs.push(onSnapshot(publishedReportsQuery, (snapshot) => {
+            unsubs.push(subscribe(publishedReportsQuery, (snapshot) => {
                 setPublishedReports(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as PublishedReport)));
             }));
 

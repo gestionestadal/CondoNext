@@ -6,8 +6,8 @@ import { useAuth } from '@/hooks/use-auth';
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Loader2, FileText, ShieldCheck, Heart, Users, Home, Calendar, AlertCircle } from 'lucide-react';
-import { collection, query, where, getDocs, doc, getDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { collection, query, where, getDocs, doc, getDoc } from '@/lib/turso/document-store';
+import { db } from '@/lib/turso/connection';
 
 interface Plantilla {
     id: string;

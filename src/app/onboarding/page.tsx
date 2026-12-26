@@ -16,7 +16,7 @@ export default function OnboardingPage() {
         </CardHeader>
         <CardContent className="space-y-3 text-sm text-muted-foreground">
           <p>El sistema crea una base de datos Turso independiente para cada condominio y registra al administrador inicial de forma segura.</p>
-          <p>Por seguridad, esta pantalla ya no activa condominios con claves heredadas ni crea cuentas en Firebase. Contacta al superadministrador para dar de alta tu condominio.</p>
+          <p>Por seguridad, esta pantalla ya no activa condominios con claves heredadas ni utiliza servicios externos de autenticación. Contacta al superadministrador para dar de alta tu condominio.</p>
         </CardContent>
         <CardFooter className="flex flex-col gap-3">
           <Button asChild className="w-full"><Link href="/login?role=admin"><ShieldCheck className="mr-2 h-4 w-4" />Acceso administrativo</Link></Button>

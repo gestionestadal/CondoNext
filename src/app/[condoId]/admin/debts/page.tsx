@@ -12,8 +12,8 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { PlusCircle, MoreHorizontal, Edit, Trash2, Loader2, Search, WalletCards, ArrowLeft, Building, RefreshCw, CalendarPlus, Save, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import { collection, query, onSnapshot, where, doc, getDoc, writeBatch, updateDoc, deleteDoc, runTransaction, Timestamp, getDocs, addDoc, orderBy, setDoc, serverTimestamp } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { collection, query, subscribe, where, doc, getDoc, writeBatch, updateDoc, deleteDoc, runTransaction, Timestamp, getDocs, addDoc, orderBy, setDoc, serverTimestamp } from '@/lib/turso/document-store';
+import { db } from '@/lib/turso/connection';
 import { Badge } from '@/components/ui/badge';
 import { format, startOfMonth } from 'date-fns';
 import { es } from 'date-fns/locale';
@@ -78,7 +78,7 @@ export default function DebtManagementPage() {
         setLoading(true);
 
         // ESCUCHA REACTIVA DE AJUSTES (Tasa y Cuota)
-        const unsubSettings = onSnapshot(doc(db, 'condominios', workingCondoId, 'config', 'mainSettings'), (snap) => {
+        const unsubSettings = subscribe(doc(db, 'condominios', workingCondoId, 'config', 'mainSettings'), (snap) => {
             if (snap.exists()) {
                 const data = snap.data();
                 setCondoFee(data.condoFee || 0);
@@ -89,7 +89,7 @@ export default function DebtManagementPage() {
         });
 
         const ownersCol = workingCondoId === 'condo_01' ? 'owners' : 'propietarios';
-        const unsubOwners = onSnapshot(query(collection(db, "condominios", workingCondoId, ownersCol)), (snapshot) => {
+        const unsubOwners = subscribe(query(collection(db, "condominios", workingCondoId, ownersCol)), (snapshot) => {
             const data = snapshot.docs.map(doc => ({ 
                 id: doc.id, 
                 pendingDebtUSD: 0,
@@ -110,7 +110,7 @@ export default function DebtManagementPage() {
         if (!workingCondoId) return;
         // CONSULTA INCLUYENDO DEUDAS VENCIDAS PARA EL CÁLCULO EN BOLÍVARES
         const q = query(collection(db, 'condominios', workingCondoId, 'debts'), where("status", "in", ["pending", "vencida"]));
-        return onSnapshot(q, (snapshot) => {
+        return subscribe(q, (snapshot) => {
             setOwners(prev => {
                 const map: {[key: string]: number} = {};
                 snapshot.forEach(doc => { 
@@ -309,7 +309,7 @@ export default function DebtManagementPage() {
     useEffect(() => {
         if (view !== 'detail' || !selectedOwner || !workingCondoId) return;
         setLoadingDebts(true);
-        const unsub = onSnapshot(query(collection(db, 'condominios', workingCondoId, "debts"), where("ownerId", "==", selectedOwner.id)), (snap) => {
+        const unsub = subscribe(query(collection(db, 'condominios', workingCondoId, "debts"), where("ownerId", "==", selectedOwner.id)), (snap) => {
             setSelectedOwnerDebts(snap.docs.map(d => ({ id: d.id, ...d.data() } as Debt)).sort((a,b) => b.year - a.year || b.month - a.month));
             setLoadingDebts(false);
         });

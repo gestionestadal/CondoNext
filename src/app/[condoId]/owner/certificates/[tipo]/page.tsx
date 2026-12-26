@@ -8,8 +8,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card';
 import { Loader2, ArrowLeft, Download, Eye, Home, Heart, ShieldCheck, Users, FileText, AlertCircle } from 'lucide-react';
-import { doc, getDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { doc, getDoc } from '@/lib/turso/document-store';
+import { db } from '@/lib/turso/connection';
 import { format } from 'date-fns';
 import { downloadPDF } from '@/lib/print-pdf';
 
@@ -70,7 +70,7 @@ export default function GenerarConstanciaPage() {
                     setFooterConfig(configSnap.data().footer);
                 }
                 
-                // Cargar plantilla desde Firestore
+                // Cargar plantilla desde base de datos
                 const templatesRef = doc(db, 'condominios', condoId, 'config', 'certificate_templates');
                 const templatesSnap = await getDoc(templatesRef);
                 if (templatesSnap.exists()) {

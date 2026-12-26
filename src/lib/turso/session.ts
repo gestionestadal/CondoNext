@@ -109,7 +109,7 @@ export async function getSession(): Promise<EfasSession | null> {
 }
 export async function requireAdminSession(): Promise<EfasSession> {
   const session = await getSession();
-  if (!session || !ALLOWED_ROLES.includes(session.role)) throw new Error('UNAUTHORIZED');
+  if (!session || (session.role !== 'super-admin' && session.role !== 'admin')) throw new Error('UNAUTHORIZED');
   if (session.condoId) {
     const { findCondoDatabase } = await import('@/lib/turso/registry');
     await findCondoDatabase(session.condoId);

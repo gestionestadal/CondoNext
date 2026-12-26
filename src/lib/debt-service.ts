@@ -1,5 +1,5 @@
-import { db } from '@/lib/firebase';
-import { collection, query, where, getDocs, doc, updateDoc } from 'firebase/firestore';
+import { db } from '@/lib/turso/connection';
+import { collection, query, where, getDocs, doc, updateDoc } from '@/lib/turso/document-store';
 import { memoryCache } from './memory-cache';
 
 const key=(condoId:string,ownerId:string)=>'debts_'+condoId+'_'+ownerId;

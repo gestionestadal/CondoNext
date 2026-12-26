@@ -1,6 +1,6 @@
-import type { User } from '@/lib/turso/auth-compat';
+import type { SessionUser } from '@/lib/turso/session-client';
 
-export async function ensureAdminProfile(user?: User): Promise<boolean> {
+export async function ensureAdminProfile(user?: SessionUser): Promise<boolean> {
   if (!user) return false;
   try {
     const response = await fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store' });
@@ -12,7 +12,7 @@ export async function ensureAdminProfile(user?: User): Promise<boolean> {
   }
 }
 
-export async function ensureOwnerProfile(user: User, condoId: string): Promise<'checked' | 'created' | 'linked'> {
+export async function ensureOwnerProfile(user: SessionUser, condoId: string): Promise<'checked' | 'created' | 'linked'> {
   if (!condoId) throw new Error('Se requiere un condominio para validar el perfil.');
   const collection = 'condominios/' + condoId + '/owners';
   try {

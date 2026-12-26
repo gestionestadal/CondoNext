@@ -4,8 +4,8 @@ import React, { useEffect } from 'react';
 import { useAuth } from "@/hooks/use-auth";
 import { useRouter, usePathname, useParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
-import { signOut } from 'firebase/auth';
-import { auth } from '@/lib/firebase';
+import { signOutSession } from '@/lib/turso/session-client';
+import { auth } from '@/lib/turso/connection';
 
 export default function CondoLayout({ children }: { children: React.ReactNode }) {
   const { user, ownerData, role, loading, activeCondoId } = useAuth();
@@ -19,7 +19,7 @@ export default function CondoLayout({ children }: { children: React.ReactNode })
 
     const condoIdFromUrl = params.condoId as string;
 
-    // 2. Si no hay sesión de Firebase, al welcome inmediatamente
+    // 2. Si no hay sesión de sesión, al welcome inmediatamente
     if (!user) {
       router.replace('/welcome');
       return;
@@ -30,7 +30,7 @@ export default function CondoLayout({ children }: { children: React.ReactNode })
 
     // 4. Si terminó de cargar y NO hay ownerData, el usuario no tiene perfil en este condominio
     if (!loading && user && !ownerData) {
-      console.warn("EFAS: Perfil no encontrado en Firestore para este usuario.");
+      console.warn("EFAS: Perfil no encontrado en base de datos para este usuario.");
       router.replace('/welcome');
       return;
     }
@@ -66,12 +66,12 @@ export default function CondoLayout({ children }: { children: React.ReactNode })
     // 7. Seguridad: Rol no reconocido
     if (!isAdmin && !isOwner) {
       console.error("EFAS: Rol inválido detectado.");
-      signOut(auth).finally(() => router.replace('/welcome'));
+      signOutSession(auth).finally(() => router.replace('/welcome'));
     }
 
   }, [user, ownerData, role, loading, pathname, params, router, activeCondoId]);
 
-  // Pantalla de bloqueo mientras se sincroniza TODO (Auth + Firestore)
+  // Pantalla de bloqueo mientras se sincroniza TODO (Auth + base de datos)
   if (loading || (user && !ownerData && role !== 'super-admin')) {
     return (
       <div className="h-screen flex flex-col items-center justify-center bg-[#1A1D23]">

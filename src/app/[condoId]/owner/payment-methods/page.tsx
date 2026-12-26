@@ -7,8 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Loader2, Copy, Banknote, Smartphone, University } from 'lucide-react';
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from '@/hooks/use-auth';
-import { onSnapshot, doc } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { subscribe, doc } from '@/lib/turso/document-store';
+import { db } from '@/lib/turso/connection';
 
 export default function PaymentMethodsPage() {
     const { toast } = useToast();
@@ -24,7 +24,7 @@ export default function PaymentMethodsPage() {
         }
         setLoading(true);
         const settingsRef = doc(db, 'condominios', activeCondoId, 'config', 'mainSettings');
-        const unsub = onSnapshot(settingsRef, (snap) => {
+        const unsub = subscribe(settingsRef, (snap) => {
             if (snap.exists() && snap.data().companyInfo) {
                 setCompanyInfo(snap.data().companyInfo);
             } else {

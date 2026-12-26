@@ -2,12 +2,12 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import { db } from '@/lib/firebase';
+import { db } from '@/lib/turso/connection';
 import { 
-    collection, onSnapshot, doc, 
+    collection, subscribe, doc, 
     serverTimestamp, query, orderBy, Timestamp, runTransaction,
     increment, getDocs, where
-} from 'firebase/firestore';
+} from '@/lib/turso/document-store';
 import { useAuth } from '@/hooks/use-auth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -51,7 +51,7 @@ function RegisterExpenseForm({ workingCondoId, onSave }: { workingCondoId: strin
 
   useEffect(() => {
     if (!workingCondoId) return;
-    return onSnapshot(collection(db, 'condominios', workingCondoId, 'cuentas'), (snap) => {
+    return subscribe(collection(db, 'condominios', workingCondoId, 'cuentas'), (snap) => {
         setAccounts(snap.docs.map(d => ({ id: d.id, ...d.data() } as Account)));
     });
   }, [workingCondoId]);
@@ -152,7 +152,7 @@ export default function ExpensesPage() {
         if (!activeCondoId) return;
         setLoading(true);
         const q = query(collection(db, "condominios", activeCondoId, "gastos"), orderBy("date", "desc"));
-        return onSnapshot(q, (snap) => {
+        return subscribe(q, (snap) => {
             setExpenses(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Expense)));
             setLoading(false);
         });

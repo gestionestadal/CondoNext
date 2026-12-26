@@ -2,8 +2,8 @@
 
 import { useState, useEffect, use } from 'react';
 import { useAuth } from '@/hooks/use-auth';
-import { db } from '@/lib/firebase';
-import { collection, query, where, getDocs, doc, updateDoc, deleteDoc, Timestamp, addDoc, serverTimestamp } from 'firebase/firestore';
+import { db } from '@/lib/turso/connection';
+import { collection, query, where, getDocs, doc, updateDoc, deleteDoc, Timestamp, addDoc, serverTimestamp } from '@/lib/turso/document-store';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';

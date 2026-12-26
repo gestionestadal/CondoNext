@@ -5,8 +5,8 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Loader2, Building2, Users, Banknote, Landmark } from "lucide-react"; 
-import { collection, query, onSnapshot, doc, orderBy, limit, where } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { collection, query, subscribe, doc, orderBy, limit, where } from '@/lib/turso/document-store';
+import { db } from '@/lib/turso/connection';
 import { format, startOfMonth, isAfter, isEqual } from "date-fns";
 import { es } from "date-fns/locale";
 import CarteleraDigital from "@/components/CarteleraDigital";
@@ -58,7 +58,7 @@ export default function AdminDashboardPage({ params }: PageProps) {
         try {
             // 1. Configuración desde /config/mainSettings
             const settingsRef = doc(db, 'condominios', workingCondoId, 'config', 'mainSettings');
-            const unsubSettings = onSnapshot(settingsRef, (settingsSnap) => {
+            const unsubSettings = subscribe(settingsRef, (settingsSnap) => {
                 let currentRate = 1;
                 if (settingsSnap.exists()) {
                     const settings = settingsSnap.data();
@@ -73,7 +73,7 @@ export default function AdminDashboardPage({ params }: PageProps) {
     
                 // 2. Escucha de Pagos
                 const paymentsQuery = query(collection(db, 'condominios', workingCondoId, 'payments'));
-                const unsubPayments = onSnapshot(paymentsQuery, (paymentSnap) => {
+                const unsubPayments = subscribe(paymentsQuery, (paymentSnap) => {
                     let incomeBancario = 0;
                     let incomeEfectivoBs = 0;
                     let incomeEfectivoUsd = 0;
@@ -139,7 +139,7 @@ export default function AdminDashboardPage({ params }: PageProps) {
                 orderBy("createdAt", "desc"), 
                 limit(5)
             );
-            const unsubAnuncios = onSnapshot(qAnuncios, (snap) => {
+            const unsubAnuncios = subscribe(qAnuncios, (snap) => {
                 setAnuncios(snap.docs.map(d => ({ id: d.id, ...d.data() })));
             }, (error) => {
                 console.error("Error de permisos en billboard_announcements:", error.message);
@@ -147,9 +147,9 @@ export default function AdminDashboardPage({ params }: PageProps) {
             unsubscribers.push(unsubAnuncios);
     
             // 4. Conteo de Comunidad (Consolidado) - owners (old)
-            const unsubOldOwners = onSnapshot(collection(db, 'condominios', workingCondoId, 'owners'), (oldSnap) => {
+            const unsubOldOwners = subscribe(collection(db, 'condominios', workingCondoId, 'owners'), (oldSnap) => {
                 // 5. Conteo de Comunidad (Consolidado) - propietarios (new)
-                const unsubNewPropietarios = onSnapshot(collection(db, 'condominios', workingCondoId, 'propietarios'), (newSnap) => {
+                const unsubNewPropietarios = subscribe(collection(db, 'condominios', workingCondoId, 'propietarios'), (newSnap) => {
                     const uniqueIds = new Set([
                         ...oldSnap.docs.map(d => d.id),
                         ...newSnap.docs.map(d => d.id)

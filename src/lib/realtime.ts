@@ -1,5 +1,5 @@
-import { db } from '@/lib/firebase';
-import { addDoc, collection, doc, getDocs, limit, onSnapshot, orderBy, query, setDoc, where } from 'firebase/firestore';
+import { db } from '@/lib/turso/connection';
+import { addDoc, collection, doc, getDocs, limit, subscribe, orderBy, query, setDoc, where } from '@/lib/turso/document-store';
 import { memoryCache } from './memory-cache';
 
 const tenant=(condoId:string)=>['condominios',condoId];
@@ -17,7 +17,7 @@ export const saveNotification=async(condoId:string,userId:string,notification:an
 
 export const getUserNotifications=(condoId:string,userId:string,callback:(notifications:any[])=>void)=>{
   const q=query(collection(db,...tenant(condoId),'notifications'),where('ownerId','==',userId),orderBy('createdAt','desc'),limit(50));
-  return onSnapshot(q,(snapshot:any)=>{
+  return subscribe(q,(snapshot:any)=>{
     const notifications=snapshot.docs.map((item:any)=>({id:item.id,...item.data()}));
     callback(notifications);
   },()=>callback([]));

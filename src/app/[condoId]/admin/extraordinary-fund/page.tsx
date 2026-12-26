@@ -2,12 +2,12 @@
 
 import { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
-import { db } from '@/lib/firebase';
+import { db } from '@/lib/turso/connection';
 import { 
     collection, 
     query, 
     orderBy, 
-    onSnapshot, 
+    subscribe, 
     Timestamp, 
     deleteDoc, 
     doc, 
@@ -15,7 +15,7 @@ import {
     getDocs, 
     where, 
     getDoc 
-} from 'firebase/firestore';
+} from '@/lib/turso/document-store';
 import { 
     Card, 
     CardHeader, 
@@ -180,7 +180,7 @@ export default function ExtraordinaryFundPage() {
             collection(db, 'condominios', condoId, 'extraordinary_campaigns'),
             orderBy('createdAt', 'desc')
         );
-        const unsubCampaigns = onSnapshot(campaignsQuery, (snap) => {
+        const unsubCampaigns = subscribe(campaignsQuery, (snap) => {
             const campaignsData = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as ExtraordinaryCampaign));
             setCampaigns(campaignsData);
         });
@@ -197,7 +197,7 @@ export default function ExtraordinaryFundPage() {
             orderBy('fecha', 'asc')
         );
 
-        const unsubscribe = onSnapshot(q, (snap) => {
+        const unsubscribe = subscribe(q, (snap) => {
             const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as ExtraordinaryTransaction));
             // Ordenar por fecha (timestamp)
             const sorted = [...data].sort((a, b) => a.fecha.toMillis() - b.fecha.toMillis());

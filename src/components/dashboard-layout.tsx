@@ -17,9 +17,9 @@ import {
 } from 'lucide-react';
 import * as React from 'react';
 import { useState, useEffect } from 'react';
-import { signOut } from 'firebase/auth';
-import { auth, db } from '@/lib/firebase';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { signOutSession } from '@/lib/turso/session-client';
+import { auth, db } from '@/lib/turso/connection';
+import { doc, subscribe } from '@/lib/turso/document-store';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { 
@@ -93,7 +93,7 @@ const CustomHeader = ({
     const workingCondoId = urlCondoId || (role === 'super-admin' ? storedSupportId : activeCondoId);
     if (!workingCondoId || workingCondoId === '[condoId]') return;
 
-    const unsubscribe = onSnapshot(
+    const unsubscribe = subscribe(
       doc(db, 'condominios', workingCondoId, 'config', 'mainSettings'),
       (snap) => {
         if (!snap.exists()) return;
@@ -105,7 +105,7 @@ const CustomHeader = ({
   }, [params?.condoId, activeCondoId, role]);
 
   const handleLogout = async () => {
-    await signOut(auth);
+    await signOutSession(auth);
     router.replace('/');
   };
 

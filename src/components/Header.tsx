@@ -3,9 +3,9 @@
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
-import { db, auth } from '@/lib/firebase';
-import { doc, onSnapshot, getDoc } from 'firebase/firestore';
-import { signOut } from 'firebase/auth';
+import { db, auth } from '@/lib/turso/connection';
+import { doc, subscribe, getDoc } from '@/lib/turso/document-store';
+import { signOutSession } from '@/lib/turso/session-client';
 import { Loader2, Power } from 'lucide-react';
 import { SYSTEM_LOGO } from '@/lib/constants';
 
@@ -59,7 +59,7 @@ export default function Header() {
       .catch(() => undefined);
 
     const settingsRef = doc(db, 'condominios', workingCondoId, 'config', 'mainSettings');
-    const unsubscribe = onSnapshot(
+    const unsubscribe = subscribe(
       settingsRef,
       (docSnap) => {
         if (!active || !docSnap.exists()) return;
@@ -140,7 +140,7 @@ export default function Header() {
       router.push('/super-admin');
     } else {
       try {
-        await signOut(auth);
+        await signOutSession(auth);
         localStorage.removeItem('activeCondoId');
         localStorage.removeItem('workingCondoId');
         localStorage.removeItem('userRole');

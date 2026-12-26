@@ -2,8 +2,8 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { useRouter, useParams } from 'next/navigation';
-import { db } from '@/lib/firebase';
-import { collection, query, where, onSnapshot, doc, getDoc, orderBy, limit } from 'firebase/firestore';
+import { db } from '@/lib/turso/connection';
+import { collection, query, where, subscribe, doc, getDoc, orderBy, limit } from '@/lib/turso/document-store';
 import { useAuth } from "@/hooks/use-auth";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -83,7 +83,7 @@ export default function OwnerDashboardPage() {
         if (authLoading || !user?.uid || !condoId) return;
 
         const settingsRef = doc(db, 'condominios', condoId, 'config', 'mainSettings');
-        const unsubSettings = onSnapshot(settingsRef, (snap) => {
+        const unsubSettings = subscribe(settingsRef, (snap) => {
             if (snap.exists()) {
                 const data = snap.data();
                 const rates = data.exchangeRates || [];
@@ -99,20 +99,20 @@ export default function OwnerDashboardPage() {
             orderBy("createdAt", "desc"), 
             limit(5)
         );
-        const unsubAnuncios = onSnapshot(qAnuncios, (snap) => {
+        const unsubAnuncios = subscribe(qAnuncios, (snap) => {
             setAnuncios(snap.docs.map(d => ({ id: d.id, ...d.data() })));
         });
 
-        const unsubDebts = onSnapshot(query(collection(db, 'condominios', condoId, 'debts'), where('ownerId', '==', user.uid)), (snap) => {
+        const unsubDebts = subscribe(query(collection(db, 'condominios', condoId, 'debts'), where('ownerId', '==', user.uid)), (snap) => {
             setDebts(snap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
         });
 
-        const unsubPayments = onSnapshot(query(collection(db, 'condominios', condoId, 'payments'), where('beneficiaryIds', 'array-contains', user.uid)), (snap) => {
+        const unsubPayments = subscribe(query(collection(db, 'condominios', condoId, 'payments'), where('beneficiaryIds', 'array-contains', user.uid)), (snap) => {
             setPayments(snap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
             setLoadingData(false);
         });
 
-        const unsubSurvey = onSnapshot(query(collection(db, 'condominios', condoId, 'surveys'), where('active', '==', true)), (snap) => {
+        const unsubSurvey = subscribe(query(collection(db, 'condominios', condoId, 'surveys'), where('active', '==', true)), (snap) => {
             if (!snap.empty) {
                 const surveyData = { id: snap.docs[0].id, ...snap.docs[0].data() } as Survey;
                 setActiveSurvey(surveyData);
@@ -182,7 +182,7 @@ export default function OwnerDashboardPage() {
                 };
                 const newVoters = [...currentVoters, user.uid];
                 
-                await import('firebase/firestore').then(({ setDoc, doc: fsDoc }) =>
+                await import('@/lib/turso/document-store').then(({ setDoc, doc: fsDoc }) =>
                     setDoc(fsDoc(db, 'condominios', condoId, 'survey_responses', `${user.uid}_${activeSurvey.id}`), {
                         surveyId: activeSurvey.id,
                         userId: user.uid,

@@ -6,8 +6,8 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter }
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Loader2, Info, Calculator, Minus, Equal, Check, Receipt, ArrowLeft, CalendarIcon, Hash, Banknote, DollarSign, FileText } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import { collection, query, onSnapshot, where, doc, Timestamp, addDoc, getDoc, updateDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { collection, query, subscribe, where, doc, Timestamp, addDoc, getDoc, updateDoc } from '@/lib/turso/document-store';
+import { db } from '@/lib/turso/connection';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { isBefore, startOfMonth, format, addMonths } from 'date-fns';
@@ -105,7 +105,7 @@ export default function OwnerPaymentCalculatorPage({ params }: { params: Promise
     useEffect(() => {
         if (!workingCondoId) return;
         const settingsRef = doc(db, 'condominios', workingCondoId, 'config', 'mainSettings');
-        const unsub = onSnapshot(settingsRef, (snap) => {
+        const unsub = subscribe(settingsRef, (snap) => {
             if (snap.exists()) {
                 const data = snap.data();
                 setCondoFee(data.condoFee || 0);
@@ -124,7 +124,7 @@ export default function OwnerPaymentCalculatorPage({ params }: { params: Promise
             collection(db, 'condominios', workingCondoId, 'debts'),
             where("ownerId", "==", user.uid)
         );
-        const unsub = onSnapshot(q, (snap) => {
+        const unsub = subscribe(q, (snap) => {
             setOwnerDebts(snap.docs.map(d => ({ id: d.id, ...d.data() })));
         });
         return () => unsub();
@@ -138,7 +138,7 @@ export default function OwnerPaymentCalculatorPage({ params }: { params: Promise
             where("ownerId", "==", user.uid),
             where("status", "==", "pending")
         );
-        const unsub = onSnapshot(q, (snap) => {
+        const unsub = subscribe(q, (snap) => {
             const debts = snap.docs.map(d => ({ id: d.id, ...d.data() }));
             setExtraordinaryDebts(debts);
             setLoadingDebts(false);

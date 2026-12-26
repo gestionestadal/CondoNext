@@ -1,6 +1,6 @@
 import { memoryCache } from './memory-cache';
-import { db } from '@/lib/firebase';
-import { doc, getDoc } from 'firebase/firestore';
+import { db } from '@/lib/turso/connection';
+import { doc, getDoc } from '@/lib/turso/document-store';
 
 const offline=()=>typeof navigator!=='undefined'&&!navigator.onLine;
 

@@ -1,5 +1,5 @@
-import { db } from '@/lib/firebase';
-import { collection, query, where, getDocs, doc, setDoc, Timestamp } from 'firebase/firestore';
+import { db } from '@/lib/turso/connection';
+import { collection, query, where, getDocs, doc, setDoc, Timestamp } from '@/lib/turso/document-store';
 import { subMonths } from 'date-fns';
 
 export const archiveOldPayments = async (condoId:string,monthsOld:number=3) => {

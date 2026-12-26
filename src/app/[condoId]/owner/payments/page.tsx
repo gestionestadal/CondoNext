@@ -16,8 +16,8 @@ import { CalendarIcon, CheckCircle2, DollarSign, FileText, Hash, Loader2, Bankno
 import { format, startOfMonth, addMonths } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { cn, compressImage } from '@/lib/utils';
-import { collection, onSnapshot, query, addDoc, serverTimestamp, doc, getDoc, where, getDocs, Timestamp, writeBatch } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { collection, subscribe, query, addDoc, serverTimestamp, doc, getDoc, where, getDocs, Timestamp, writeBatch } from '@/lib/turso/document-store';
+import { db } from '@/lib/turso/connection';
 import { useAuth } from '@/hooks/use-auth';
 import { BankSelectionModal } from '@/components/bank-selection-modal';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -107,7 +107,7 @@ function ReportPaymentComponent() {
             where('ownerId', '==', authUser?.uid)
         );
     
-        const unsubscribe = onSnapshot(q, (snap) => {
+        const unsubscribe = subscribe(q, (snap) => {
             const debts = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as ExtraordinaryDebt));
             setAllExtraordinaryDebts(debts);
         });
@@ -117,7 +117,7 @@ function ReportPaymentComponent() {
     useEffect(() => {
         if (!condoId) return;
         const q = query(collection(db, "condominios", condoId, ownersCollectionName), where("role", "==", "propietario"));
-        const unsubscribe = onSnapshot(q, (snapshot) => {
+        const unsubscribe = subscribe(q, (snapshot) => {
             const ownersData: Owner[] = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Owner));
             setAllOwners(ownersData.sort((a, b) => (a.name || '').localeCompare(b.name || '')));
         });

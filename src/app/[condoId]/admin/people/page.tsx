@@ -9,7 +9,7 @@ import {
 import { useParams } from 'next/navigation';
 import { 
     collection, 
-    onSnapshot, 
+    subscribe, 
     doc, 
     setDoc, 
     deleteDoc, 
@@ -20,12 +20,12 @@ import {
     runTransaction,
     Timestamp,
     getDoc
-} from 'firebase/firestore';
+} from '@/lib/turso/document-store';
 import { 
-    createUserWithEmailAndPassword, 
-    signOut 
-} from 'firebase/auth';
-import { db, auth, secondaryAuth } from '@/lib/firebase'; 
+    createManagedUser, 
+    signOutSession 
+} from '@/lib/turso/session-client';
+import { db, sessionClient, secondarySessionClient } from '@/lib/turso/connection'; 
 import { useToast } from '@/hooks/use-toast'; 
 import { useAuthorization } from '@/hooks/use-authorization';
 import { useAuth } from '@/hooks/use-auth';
@@ -92,7 +92,7 @@ export default function OwnersManagement() {
         setLoading(true);
         const ownersRef = collection(db, 'condominios', workingCondoId, ownersCollectionName);
         
-        const unsubscribe = onSnapshot(ownersRef, (snapshot) => {
+        const unsubscribe = subscribe(ownersRef, (snapshot) => {
             const allUsers = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Owner));
             setOwners(allUsers.filter(u => u.role === 'propietario').sort((a, b) => (a.name || "").localeCompare(b.name || "")));
             setAdmins(allUsers.filter(u => u.role === 'administrador'));

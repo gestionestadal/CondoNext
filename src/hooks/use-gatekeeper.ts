@@ -1,8 +1,8 @@
 'use client';
 
-import { db, auth } from '@/lib/firebase';
-import { doc, getDoc } from 'firebase/firestore';
-import { signOut } from 'firebase/auth';
+import { db, sessionClient } from '@/lib/turso/connection';
+import { doc, getDoc } from '@/lib/turso/document-store';
+import { signOutSession } from '@/lib/turso/session-client';
 import { useRouter } from 'next/navigation';
 
 /**
@@ -41,7 +41,7 @@ export const useGatekeeper = () => {
                     localStorage.removeItem('workingCondoId');
                     localStorage.removeItem('userRole');
                     
-                    await signOut(auth);
+                    await signOutSession(sessionClient);
                     
                     // Redirección forzada para romper cualquier bucle
                     window.location.href = '/service-suspended';
@@ -54,7 +54,7 @@ export const useGatekeeper = () => {
             return true;
             
         } catch (error: any) {
-            // Si el error es de permisos (Firestore rules), es probable que el usuario
+            // Si el error es de permisos (base de datos rules), es probable que el usuario
             // no tenga permiso para leer 'system_management'. 
             // En EFAS CondoSys, preferimos dejar pasar al usuario si hay un error de red
             // para no afectar la experiencia, a menos que sea un error de permiso denegado explícito.

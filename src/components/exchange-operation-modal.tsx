@@ -16,8 +16,8 @@ import { CalendarIcon, DollarSign, Loader2 } from 'lucide-react';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { cn } from '@/lib/utils';
-import { doc, getDoc, collection, addDoc, serverTimestamp, runTransaction, increment, query, where, getDocs, Timestamp } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { doc, getDoc, collection, addDoc, serverTimestamp, runTransaction, increment, query, where, getDocs, Timestamp } from '@/lib/turso/document-store';
+import { db } from '@/lib/turso/connection';
 import { generateExchangeReceipt } from '@/lib/pdf-generator';
 
 interface Account {

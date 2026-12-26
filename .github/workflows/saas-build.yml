@@ -1,13 +1,18 @@
-name: Build EFAS CondoSys (SQLite local)
+name: Build CondoNext SaaS (Turso)
 
 on:
   push:
     branches:
       - main
       - 'freebuff/**'
+      - 'audit/**'
   pull_request:
     branches:
       - main
+
+concurrency:
+  group: condonext-saas-build-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -26,6 +31,14 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
+      - name: Verify Firebase and Firestore are absent
+        run: |
+          if git grep -niE 'firebase|firestore' -- src package.json package-lock.json; then
+            echo 'Firebase/Firestore references are not allowed in this Turso-only build.'
+            exit 1
+          else
+            echo 'No Firebase or Firestore references found in application source or dependencies.'
+          fi
       - name: TypeScript check
         run: npm run typecheck
       - name: Service worker syntax check
@@ -37,7 +50,8 @@ jobs:
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: efas-condosys-build
+          name: condonext-saas-build
           path: .next
           if-no-files-found: error
           retention-days: 14
+          include-hidden-files: true

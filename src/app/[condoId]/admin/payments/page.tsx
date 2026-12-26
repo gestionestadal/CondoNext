@@ -21,11 +21,11 @@ import { format, addMonths } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { cn } from '@/lib/utils';
 import { 
-    collection, onSnapshot, query, addDoc, serverTimestamp, 
+    collection, subscribe, query, addDoc, serverTimestamp, 
     doc, getDoc, where, getDocs, Timestamp, runTransaction, 
     updateDoc, increment, orderBy
-} from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+} from '@/lib/turso/document-store';
+import { db } from '@/lib/turso/connection';
 import { useAuth } from '@/hooks/use-auth';
 import { BankSelectionModal } from '@/components/bank-selection-modal';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -143,7 +143,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
     useEffect(() => {
         if (!condoId) return;
         const settingsRef = doc(db, 'condominios', condoId, 'config', 'mainSettings');
-        return onSnapshot(settingsRef, (snap) => {
+        return subscribe(settingsRef, (snap) => {
             if (snap.exists()) {
                 setLocalCompanyInfo(snap.data().companyInfo);
             }
@@ -153,7 +153,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
     useEffect(() => {
         if (!condoId) return;
         const q = query(collection(db, 'condominios', condoId, 'payments'), orderBy('reportedAt', 'desc'));
-        return onSnapshot(q, (snapshot) => {
+        return subscribe(q, (snapshot) => {
             setPayments(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Payment)));
             setLoading(false);
         });
@@ -161,7 +161,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
     useEffect(() => {
         if (!condoId) return;
         const q = query(collection(db, 'condominios', condoId, 'cuentas'), where('tipo', '==', 'dolares'));
-        return onSnapshot(q, (snap) => setCuentasDolares(snap.docs.map(d => ({ id: d.id, ...d.data() }))));
+        return subscribe(q, (snap) => setCuentasDolares(snap.docs.map(d => ({ id: d.id, ...d.data() }))));
     }, [condoId]);
 
     const filteredPayments = useMemo(() => {
@@ -1032,7 +1032,7 @@ function ReportPaymentComponent() {
     useEffect(() => {
         if (!condoId) return;
         const q = query(collection(db, "condominios", condoId, ownersCollectionName), where("role", "==", "propietario"));
-        return onSnapshot(q, (snapshot) => {
+        return subscribe(q, (snapshot) => {
             const ownersData: Owner[] = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Owner));
             setAllOwners(ownersData.filter(o => o.email !== 'vallecondo@gmail.com').sort((a, b) => (a.name || '').localeCompare(b.name || '')));
         });
@@ -1046,7 +1046,7 @@ function ReportPaymentComponent() {
             where('ownerId', '==', selectedOwnerForDebts),
             where('status', 'in', ['pending', 'partial'])
         );
-        const unsubscribe = onSnapshot(q, (snap) => {
+        const unsubscribe = subscribe(q, (snap) => {
             const debts = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
             setExtraordinaryDebts(debts);
         });
@@ -1471,7 +1471,7 @@ function TransitPaymentsComponent({ condoId }: { condoId: string }) {
     useEffect(() => {
         if (!condoId) return;
         const q = query(collection(db, 'condominios', condoId, 'transit_payments'), orderBy('fecha', 'desc'));
-        return onSnapshot(q, (snap) => {
+        return subscribe(q, (snap) => {
             setTransitPayments(snap.docs.map(d => ({ id: d.id, ...d.data() })));
             setLoading(false);
         });
@@ -1481,7 +1481,7 @@ function TransitPaymentsComponent({ condoId }: { condoId: string }) {
     useEffect(() => {
         if (!condoId) return;
         const q = query(collection(db, 'condominios', condoId, ownersCollectionName), where('role', '==', 'propietario'));
-        return onSnapshot(q, (snap) => {
+        return subscribe(q, (snap) => {
             setAllOwners(snap.docs.map(d => ({ id: d.id, ...d.data() })));
         });
     }, [condoId]);
@@ -1494,7 +1494,7 @@ function TransitPaymentsComponent({ condoId }: { condoId: string }) {
             where('ownerId', '==', selectedOwnerForDebts),
             where('status', 'in', ['pending', 'partial'])
         );
-        return onSnapshot(q, (snap) => {
+        return subscribe(q, (snap) => {
             setExtraordinaryDebts(snap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
         });
     }, [condoId, selectedOwnerForDebts]);
@@ -2114,7 +2114,7 @@ function CalculatorComponent({ condoId, onReport }: { condoId: string, onReport:
     useEffect(() => {
         if (!condoId) return;
         const q = query(collection(db, 'condominios', condoId, ownersCol), where('role', '==', 'propietario'));
-        return onSnapshot(q, snap => {
+        return subscribe(q, snap => {
             setAllOwners(snap.docs.map(d => ({ id: d.id, ...d.data() } as Owner)).filter(o => o.email !== 'vallecondo@gmail.com').sort((a,b) => a.name.localeCompare(b.name)));
         });
     }, [condoId, ownersCol]);
@@ -2135,7 +2135,7 @@ function CalculatorComponent({ condoId, onReport }: { condoId: string, onReport:
         if (!selectedOwner || !condoId) return;
         setLoading(true);
         const q = query(collection(db, 'condominios', condoId, 'debts'), where('ownerId', '==', selectedOwner.id), where('status', 'in', ['pending', 'vencida']));
-        return onSnapshot(q, snap => {
+        return subscribe(q, snap => {
             setDebts(snap.docs.map(d => ({ id: d.id, ...d.data() })));
             setLoading(false);
         });

@@ -1,4 +1,4 @@
-// Caché simple en memoria para reducir lecturas a Firestore
+// Caché simple en memoria para reducir consultas a Turso
 const cache = new Map<string, { data: any; expiresAt: number }>();
 
 export const memoryCache = {

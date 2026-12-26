@@ -8,8 +8,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
-import { collection, onSnapshot, addDoc, doc, deleteDoc, serverTimestamp, orderBy, query, Timestamp, updateDoc, writeBatch, where, getDocs } from 'firebase/firestore';
-import { db } from '@/lib/firebase'; 
+import { collection, subscribe, addDoc, doc, deleteDoc, serverTimestamp, orderBy, query, Timestamp, updateDoc, writeBatch, where, getDocs } from '@/lib/turso/document-store';
+import { db } from '@/lib/turso/connection'; 
 import { PlusCircle, Trash2, Loader2, ListPlus, XCircle, BarChart3, Users, CheckSquare, CalendarIcon, Edit, Play, Lock, Timer, ArrowLeft } from 'lucide-react';
 import { format, parse } from 'date-fns';
 import { es } from 'date-fns/locale';
@@ -94,7 +94,7 @@ export default function SurveysPage() {
         const surveysCollectionRef = collection(db, "condominios", activeCondoId, "surveys");
         const q = query(surveysCollectionRef, orderBy("createdAt", "desc"));
 
-        const unsubscribe = onSnapshot(q, (snapshot) => {
+        const unsubscribe = subscribe(q, (snapshot) => {
             const surveysData = snapshot.docs.map(doc => ({
                 id: doc.id,
                 ...doc.data()

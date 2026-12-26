@@ -1,13 +1,13 @@
 'use client';
 import React,{useState,useEffect,createContext,useContext} from 'react';
-import {onAuthStateChanged,type User} from 'firebase/auth';
-import {auth,db} from '@/lib/firebase';
-import {doc,getDoc} from 'firebase/firestore';
-interface AuthContextType{user:User|null;ownerData:any|null;userProfile:any|null;companyInfo:any|null;loading:boolean;role:string|null;isSuperAdmin:boolean;activeCondoId:string|null;workingCondoId:string|null;}
+import {onSessionChanged,type SessionUser} from '@/lib/turso/session-client';
+import {sessionClient,db} from '@/lib/turso/connection';
+import {doc,getDoc} from '@/lib/turso/document-store';
+interface AuthContextType{user:SessionUser|null;ownerData:any|null;userProfile:any|null;companyInfo:any|null;loading:boolean;role:string|null;isSuperAdmin:boolean;activeCondoId:string|null;workingCondoId:string|null;}
 const AuthContext=createContext<AuthContextType|undefined>(undefined);
 export function AuthProvider({children}:{children:React.ReactNode}){
- const [user,setUser]=useState<User|null>(null);const [ownerData,setOwnerData]=useState<any|null>(null);const [companyInfo,setCompanyInfo]=useState<any|null>(null);const [loading,setLoading]=useState(true);const [role,setRole]=useState<string|null>(null);const [activeCondoId,setActiveCondoId]=useState<string|null>(null);const [workingCondoId,setWorkingCondoId]=useState<string|null>(null);const isSuperAdmin=role==='super-admin';
- useEffect(()=>{let cancelled=false;const unsub=onAuthStateChanged(auth,async(authUser)=>{if(cancelled)return;try{if(!authUser){setUser(null);setOwnerData(null);setCompanyInfo(null);setRole(null);setActiveCondoId(null);setWorkingCondoId(null);setLoading(false);return;}
+ const [user,setUser]=useState<SessionUser|null>(null);const [ownerData,setOwnerData]=useState<any|null>(null);const [companyInfo,setCompanyInfo]=useState<any|null>(null);const [loading,setLoading]=useState(true);const [role,setRole]=useState<string|null>(null);const [activeCondoId,setActiveCondoId]=useState<string|null>(null);const [workingCondoId,setWorkingCondoId]=useState<string|null>(null);const isSuperAdmin=role==='super-admin';
+ useEffect(()=>{let cancelled=false;const unsub=onSessionChanged(sessionClient,async(authUser)=>{if(cancelled)return;try{if(!authUser){setUser(null);setOwnerData(null);setCompanyInfo(null);setRole(null);setActiveCondoId(null);setWorkingCondoId(null);setLoading(false);return;}
  let s:any;try{const response=await fetch('/api/auth/session',{credentials:'same-origin',cache:'no-store'});const session=await response.json().catch(()=>({}));if(response.status===401||response.status===403){localStorage.removeItem('efasSessionUser');localStorage.removeItem('efasSessionCachedAt');throw new Error('Sesión no válida');}if(!response.ok||!session.authenticated)throw new Error('Sesión no disponible');s=session.user;localStorage.setItem('efasSessionUser',JSON.stringify(s));localStorage.setItem('efasSessionCachedAt',String(Date.now()));}catch(error){const cached=localStorage.getItem('efasSessionUser');const cachedAt=Number(localStorage.getItem('efasSessionCachedAt'));if(!cached||!Number.isFinite(cachedAt)||cachedAt<=0||Date.now()-cachedAt>12*60*60*1000){localStorage.removeItem('efasSessionUser');localStorage.removeItem('efasSessionCachedAt');throw error;}if(error instanceof Error&&error.message==='Sesión no válida')throw error;s=JSON.parse(cached);}const condo=s.role==='super-admin'?null:(s.condoId||null);
  setUser(authUser);setRole(s.role);setActiveCondoId(condo);setWorkingCondoId(condo);if(condo){localStorage.setItem('activeCondoId',condo);localStorage.setItem('workingCondoId',condo);}else{localStorage.removeItem('activeCondoId');localStorage.removeItem('workingCondoId');}localStorage.setItem('userRole',s.role);localStorage.setItem('efasUserId',s.userId);
  let profile:any={uid:authUser.uid,email:authUser.email,role:s.role,name:authUser.displayName||authUser.email};
