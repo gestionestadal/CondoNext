@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { getSession } from '@/lib/turso/session';
+import { getSession, getSupportContext, recordSupportAudit } from '@/lib/turso/session';
 import {
   fetchBcvRatesLast60Days,
   syncAllCondosExchangeRates,
@@ -60,8 +60,12 @@ export async function GET(request: Request) {
     const session = await getSession();
     if (!session) return NextResponse.json({ error: 'UNAUTHORIZED' }, { status: 401 });
 
-    const condoId = session.role === 'super-admin' ? requestedCondoId : session.condoId;
-    if (session.role !== 'super-admin' && requestedCondoId && requestedCondoId !== session.condoId) {
+    const support = session.role === 'super-admin' ? await getSupportContext() : null;
+    const condoId = session.role === 'super-admin' ? support?.condoId ?? null : session.condoId;
+    if (
+      (session.role === 'super-admin' && requestedCondoId && requestedCondoId !== condoId) ||
+      (session.role !== 'super-admin' && requestedCondoId && requestedCondoId !== session.condoId)
+    ) {
       return NextResponse.json({ error: 'FORBIDDEN' }, { status: 403 });
     }
 
@@ -82,6 +86,7 @@ export async function GET(request: Request) {
 
     const canForce = force && (session.role === 'admin' || session.role === 'super-admin');
     const result = await syncCondoExchangeRates(condoId, { force: canForce });
+    if (session.role === 'super-admin') await recordSupportAudit(session.userId, condoId, 'support.bcv.sync').catch(() => undefined);
     return NextResponse.json({ ok: true, ...result });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
@@ -121,13 +126,18 @@ export async function POST(request: Request) {
     }
 
     const requestedCondoId = typeof body?.condoId === 'string' ? body.condoId.trim() : '';
-    const condoId = session.role === 'super-admin' ? requestedCondoId : session.condoId;
+    const support = session.role === 'super-admin' ? await getSupportContext() : null;
+    const condoId = session.role === 'super-admin' ? support?.condoId ?? null : session.condoId;
+    if (session.role === 'super-admin' && (!condoId || (requestedCondoId && requestedCondoId !== condoId))) {
+      return NextResponse.json({ error: 'No existe un contexto de soporte válido para este condominio.' }, { status: 403 });
+    }
     if (!condoId) return NextResponse.json({ error: 'Debes indicar un condominio válido.' }, { status: 400 });
     if (session.role === 'admin' && requestedCondoId && requestedCondoId !== session.condoId) {
       return NextResponse.json({ error: 'FORBIDDEN' }, { status: 403 });
     }
 
     const result = await syncCondoExchangeRates(condoId, { force: true });
+    if (session.role === 'super-admin') await recordSupportAudit(session.userId, condoId, 'support.bcv.sync').catch(() => undefined);
     return NextResponse.json({ ok: true, ...result });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
