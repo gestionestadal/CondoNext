@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { ensureTenantSchema, findCondoDatabase } from '@/lib/turso/registry';
 import { tursoExecute, tursoBatch } from '@/lib/turso/http';
-import { getSession } from '@/lib/turso/session';
+import { getSession, getSupportContext, recordSupportAudit } from '@/lib/turso/session';
 import { blockIfDemoReadOnly } from '@/lib/edition-guard';
 
 export const runtime = 'nodejs';
@@ -148,7 +148,14 @@ export async function POST(request: Request) {
     if (!Array.isArray(body.operations) || body.operations.length < 1 || body.operations.length > 50) {
       return NextResponse.json({ error: 'Envía entre 1 y 50 operaciones por lote.' }, { status: 400 });
     }
-    const condoId = session.role === 'super-admin' ? body.condoId : session.condoId;
+    let condoId: string | null = session.condoId;
+    if (session.role === 'super-admin') {
+      const support = await getSupportContext();
+      condoId = support?.condoId ?? null;
+      if (!condoId || (body.condoId && body.condoId !== condoId)) {
+        return NextResponse.json({ error: 'No existe un contexto de soporte válido para este condominio.' }, { status: 403 });
+      }
+    }
     if (!condoId || (session.role !== 'super-admin' && body.condoId && body.condoId !== session.condoId)) {
       return NextResponse.json({ error: 'Condominio no autorizado.' }, { status: 403 });
     }
