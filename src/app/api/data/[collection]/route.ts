@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { ensureTenantSchema, findCondoDatabase } from '@/lib/turso/registry';
 import { tursoExecute, tursoBatch } from '@/lib/turso/http';
-import { getSession, type EfasSession } from '@/lib/turso/session';
+import { getSession, getSupportContext, recordSupportAudit, type EfasSession } from '@/lib/turso/session';
 import { blockIfDemoReadOnly } from '@/lib/edition-guard';
 
 export const runtime = 'nodejs';
@@ -64,7 +64,12 @@ async function context(request: Request, routeCollection: string) {
   const parts = collection.split('/');
   const pathCondo = parts[0] === 'condominios' ? parts[1] : null;
   const requested = url.searchParams.get('condoId') || pathCondo;
-  const condoId = session.role === 'super-admin' ? requested : session.condoId;
+  let condoId: string | null = session.condoId;
+  if (session.role === 'super-admin') {
+    const support = await getSupportContext();
+    condoId = support?.condoId ?? null;
+    if (!condoId || (requested && requested !== condoId)) throw new Error('FORBIDDEN');
+  }
   if (
     !condoId ||
     (session.role !== 'super-admin' && requested && requested !== session.condoId) ||
