@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Building2, CreditCard, Users, LifeBuoy, LayoutDashboard, RefreshCw, LogOut, Plus, ShieldCheck, CalendarClock, TrendingUp, CircleDollarSign, Loader2, ExternalLink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -83,17 +83,17 @@ export default function SuperAdminPage() {
   const activePlans = useMemo(() => (data?.plans || []).filter(p => Number(p[5]) === 1), [data]);
   const activeCondos = useMemo(() => (data?.condos || []).filter(c => String(c[2]) === 'active'), [data]);
 
-  const createPlan = async (e: React.FormEvent) => {
+  const createPlan = async (e: FormEvent) => {
     e.preventDefault();
     const ok = await submit({ action: 'create-plan', name: planName, durationMonths: Number(planDuration), price: Number(planPrice), currency: planCurrency }, 'Plan creado correctamente.');
     if (ok) { setPlanName(''); setPlanPrice(''); }
   };
-  const registerPayment = async (e: React.FormEvent) => {
+  const registerPayment = async (e: FormEvent) => {
     e.preventDefault();
     const ok = await submit({ action: 'register-payment', condoId: payCondo, planId: payPlan, amount: Number(payAmount), currency: activePlans.find(p => p[0] === payPlan)?.[4] || 'USD', method: payMethod, reference: payReference, paidAt: payDate, notes: payNotes }, 'Pago confirmado y suscripción registrada.');
     if (ok) { setPayAmount(''); setPayReference(''); setPayNotes(''); }
   };
-  const createContact = async (e: React.FormEvent) => {
+  const createContact = async (e: FormEvent) => {
     e.preventDefault();
     const ok = await submit({ action: 'create-contact', name: contactName, email: contactEmail, phone: contactPhone, company: contactCompany, stage: contactStage, notes: contactNotes }, 'Contacto agregado al CRM.');
     if (ok) { setContactName(''); setContactEmail(''); setContactPhone(''); setContactCompany(''); setContactNotes(''); }
