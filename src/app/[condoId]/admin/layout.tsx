@@ -26,7 +26,7 @@ import Header from '@/components/Header';
 import { Button } from '@/components/ui/button';
 
 export default function AdminLayout({ children }: { children: ReactNode }) {
-    const { ownerData, role, loading, user } = useAuth();
+    const { ownerData, role, loading, user, activeCondoId } = useAuth();
     const pathname = usePathname() ?? '';
     const router = useRouter();
     const params = useParams();
@@ -99,12 +99,17 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             const userRole = role?.toLowerCase();
             const isAdmin = userRole === 'admin' || userRole === 'super-admin';
 
+            if (userRole === 'super-admin' && !activeCondoId) {
+                router.replace('/super-admin/condominios');
+                return;
+            }
+
             if (!isAdmin) {
                 console.warn("Acceso denegado: Usuario sin rol administrativo");
                 router.replace('/welcome');
             }
         }
-    }, [role, loading, user, router]);
+    }, [role, loading, user, router, activeCondoId]);
     
     const userRoleLower = role?.toLowerCase();
     // Acceso exclusivo para super-admin y admin.
@@ -123,7 +128,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
 
     return (
         <div className="flex flex-col min-h-screen bg-background">
-            {userRoleLower === 'super-admin' && (
+            {userRoleLower === 'super-admin' && activeCondoId && (
                 <div className="flex justify-end px-4 pt-2">
                     <Button
                         type="button"
