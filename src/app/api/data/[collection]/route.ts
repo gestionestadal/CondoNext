@@ -40,17 +40,14 @@ const OWNER_SHARED_READ = new Set([
 
 function sameOriginCheck(request: Request): void {
   const origin = request.headers.get('origin');
-  if (!origin) return;
   const rawHost = request.headers.get('x-forwarded-host') || request.headers.get('host') || '';
   const host = rawHost.split(',')[0].trim();
-  if (!host) return;
-  let originHost = '';
+  if (!origin || !host) throw new Error('FORBIDDEN');
   try {
-    originHost = new URL(origin).host;
+    if (new URL(origin).host !== host) throw new Error('FORBIDDEN');
   } catch {
     throw new Error('FORBIDDEN');
   }
-  if (originHost !== host) throw new Error('FORBIDDEN');
 }
 
 async function context(request: Request, routeCollection: string) {
