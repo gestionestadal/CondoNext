@@ -184,6 +184,19 @@ export async function endSupportContext(): Promise<void> {
 export async function recordSupportAudit(userId: string, condoId: string, action: string, collection?: string, documentId?: string): Promise<void> {
   await ensureTursoRegistrySchema();
   const { url, token } = getTursoRegistryConfig();
+  if (action === 'support.data.read') {
+    await tursoExecute(url, token,
+      `INSERT INTO support_audit_events(event_id,super_admin_user_id,condo_id,action,collection_name,document_id,created_at)
+       SELECT ?,?,?,?,?,?,CURRENT_TIMESTAMP
+       WHERE NOT EXISTS (
+         SELECT 1 FROM support_audit_events
+         WHERE super_admin_user_id=? AND condo_id=? AND action=?
+           AND COALESCE(collection_name,'')=COALESCE(?,'')
+           AND created_at >= datetime('now','-1 minute')
+       )`,
+      [randomBytes(16).toString('hex'), userId, condoId, action, collection ?? null, documentId ?? null, userId, condoId, action, collection ?? null]);
+    return;
+  }
   await tursoExecute(url, token,
     'INSERT INTO support_audit_events(event_id,super_admin_user_id,condo_id,action,collection_name,document_id,created_at) VALUES(?,?,?,?,?,?,CURRENT_TIMESTAMP)',
     [randomBytes(16).toString('hex'), userId, condoId, action, collection ?? null, documentId ?? null]);
