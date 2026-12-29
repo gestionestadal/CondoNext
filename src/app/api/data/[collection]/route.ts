@@ -397,6 +397,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ coll
     if (ctx.session.role === 'owner') {
       documents = await filterDocumentsForOwner(ctx.db, ctx.session, ctx.collection, documents);
     }
+    if (ctx.session.role === 'super-admin') {
+      await recordSupportAudit(ctx.session.userId, ctx.condoId, 'support.data.read', ctx.collection).catch(() => undefined);
+    }
     return NextResponse.json({
       documents,
       hasMore: !id && result.rows.length === 1000,
