@@ -209,6 +209,8 @@ export async function POST(request: Request) {
           }
           let expected: number = payload.expectedVersion;
           if (op.action === 'delete' && expected < 1) throw new Error('Para eliminar un documento debes indicar su versión actual.');
+          if (op.action === 'create' && expected !== 0) throw new Error('Una creación debe usar expectedVersion=0.');
+          if (op.action === 'update' && expected === 0) throw new Error('Una actualización requiere la versión existente del documento.');
           if (session.role === 'admin' && !collection.startsWith('condominios/' + session.condoId + '/')) {
             throw new Error('Operación no autorizada.');
           }
