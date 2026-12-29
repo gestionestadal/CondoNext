@@ -76,6 +76,8 @@ export async function clearLoginFailures(email: string): Promise<void> {
 export async function createSession(session: Omit<EfasSession, 'exp'>): Promise<void> {
   const payload = Buffer.from(JSON.stringify({ ...session, exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS })).toString('base64url');
   const jar = await cookies();
+  // Una nueva autenticación nunca hereda el contexto de soporte de una sesión anterior.
+  jar.set('efas_support_context', '', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', path: '/', maxAge: 0 });
   jar.set(COOKIE_NAME, `${payload}.${sign(payload)}`, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: SESSION_SECONDS });
 }
 export async function clearSession(): Promise<void> {
