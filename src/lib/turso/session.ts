@@ -81,6 +81,7 @@ export async function createSession(session: Omit<EfasSession, 'exp'>): Promise<
 export async function clearSession(): Promise<void> {
   const jar = await cookies();
   jar.set(COOKIE_NAME, '', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 0 });
+  jar.set('efas_support_context', '', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', path: '/', maxAge: 0 });
 }
 export async function getSession(): Promise<EfasSession | null> {
   const jar = await cookies();
