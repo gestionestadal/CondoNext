@@ -1,1 +1,196 @@
-export { default } from './condominios/page';
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { Building2, CreditCard, Users, LifeBuoy, LayoutDashboard, RefreshCw, LogOut, Plus, ShieldCheck, CalendarClock, TrendingUp, CircleDollarSign, Loader2, ExternalLink } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Card } from '@/components/ui/card';
+import { signOutSession } from '@/lib/turso/session-client';
+import { sessionClient } from '@/lib/turso/connection';
+import { useToast } from '@/hooks/use-toast';
+
+type Data = { metrics: unknown[]; condos: unknown[][]; plans: unknown[][]; subscriptions: unknown[][]; payments: unknown[][]; contacts: unknown[][]; tickets: unknown[][] };
+type Section = 'overview' | 'condos' | 'plans' | 'subscriptions' | 'payments' | 'crm' | 'support';
+const nav: { id: Section; label: string; icon: any }[] = [
+  { id: 'overview', label: 'Resumen general', icon: LayoutDashboard },
+  { id: 'condos', label: 'Condominios', icon: Building2 },
+  { id: 'plans', label: 'Planes y precios', icon: CalendarClock },
+  { id: 'subscriptions', label: 'Suscripciones', icon: CreditCard },
+  { id: 'payments', label: 'Pagos y renovaciones', icon: CircleDollarSign },
+  { id: 'crm', label: 'CRM comercial', icon: Users },
+  { id: 'support', label: 'Soporte', icon: LifeBuoy },
+];
+const money = (v: unknown, currency = 'USD') => new Intl.NumberFormat('es-VE', { style: 'currency', currency, maximumFractionDigits: 2 }).format(Number(v || 0));
+const date = (v: unknown) => v ? new Date(String(v)).toLocaleDateString('es-VE') : '—';
+
+export default function SuperAdminPage() {
+  const [section, setSection] = useState<Section>('overview');
+  const [data, setData] = useState<Data | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [planName, setPlanName] = useState('');
+  const [planDuration, setPlanDuration] = useState('1');
+  const [planPrice, setPlanPrice] = useState('');
+  const [planCurrency, setPlanCurrency] = useState('USD');
+  const [payCondo, setPayCondo] = useState('');
+  const [payPlan, setPayPlan] = useState('');
+  const [payAmount, setPayAmount] = useState('');
+  const [payMethod, setPayMethod] = useState('Transferencia');
+  const [payReference, setPayReference] = useState('');
+  const [payDate, setPayDate] = useState(new Date().toISOString().slice(0,10));
+  const [payNotes, setPayNotes] = useState('');
+  const [contactName, setContactName] = useState('');
+  const [contactEmail, setContactEmail] = useState('');
+  const [contactPhone, setContactPhone] = useState('');
+  const [contactCompany, setContactCompany] = useState('');
+  const [contactStage, setContactStage] = useState('lead');
+  const [contactNotes, setContactNotes] = useState('');
+  const router = useRouter();
+  const { toast } = useToast();
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const response = await fetch('/api/super-admin/dashboard', { credentials: 'same-origin', cache: 'no-store' });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudo cargar el panel.');
+      setData(result);
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: 'Error de carga', description: error.message || 'No se pudo consultar Turso.' });
+    } finally { setLoading(false); }
+  }, [toast]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const submit = async (payload: Record<string, unknown>, success: string) => {
+    setSaving(true);
+    try {
+      const response = await fetch('/api/super-admin/dashboard', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudo guardar.');
+      toast({ title: success });
+      await load();
+      return true;
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: 'No se pudo guardar', description: error.message });
+      return false;
+    } finally { setSaving(false); }
+  };
+
+  const metrics = data?.metrics || [];
+  const metric = (index: number) => Number(metrics[index] || 0);
+  const activePlans = useMemo(() => (data?.plans || []).filter(p => Number(p[5]) === 1), [data]);
+  const activeCondos = useMemo(() => (data?.condos || []).filter(c => String(c[2]) === 'active'), [data]);
+
+  const createPlan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const ok = await submit({ action: 'create-plan', name: planName, durationMonths: Number(planDuration), price: Number(planPrice), currency: planCurrency }, 'Plan creado correctamente.');
+    if (ok) { setPlanName(''); setPlanPrice(''); }
+  };
+  const registerPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const ok = await submit({ action: 'register-payment', condoId: payCondo, planId: payPlan, amount: Number(payAmount), currency: activePlans.find(p => p[0] === payPlan)?.[4] || 'USD', method: payMethod, reference: payReference, paidAt: payDate, notes: payNotes }, 'Pago confirmado y suscripción registrada.');
+    if (ok) { setPayAmount(''); setPayReference(''); setPayNotes(''); }
+  };
+  const createContact = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const ok = await submit({ action: 'create-contact', name: contactName, email: contactEmail, phone: contactPhone, company: contactCompany, stage: contactStage, notes: contactNotes }, 'Contacto agregado al CRM.');
+    if (ok) { setContactName(''); setContactEmail(''); setContactPhone(''); setContactCompany(''); setContactNotes(''); }
+  };
+
+  const togglePlan = async (plan: unknown[]) => {
+    await submit({ action: 'toggle-plan', planId: plan[0], active: Number(plan[5]) !== 1 }, Number(plan[5]) === 1 ? 'Plan desactivado.' : 'Plan activado.');
+  };
+
+  const logout = async () => {
+    await signOutSession(sessionClient);
+    await fetch('/api/super-admin/support/context', { method: 'DELETE', credentials: 'same-origin' }).catch(() => undefined);
+    router.replace('/welcome');
+  };
+
+  return (
+    <div className="min-h-screen bg-[#10141c] text-white">
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#10141c]/95 backdrop-blur">
+        <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3 px-4 py-4 md:px-8">
+          <div className="flex items-center gap-3">
+            <div className="rounded-xl bg-amber-500 p-2 text-slate-950"><ShieldCheck className="h-6 w-6" /></div>
+            <div><div className="text-xs font-bold uppercase tracking-[.25em] text-amber-400">CondoNEXO</div><div className="text-lg font-black">Centro de control</div></div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}><RefreshCw className="mr-2 h-4 w-4" />Actualizar</Button>
+            <Button variant="destructive" size="sm" onClick={() => void logout()}><LogOut className="mr-2 h-4 w-4" />Salir</Button>
+          </div>
+        </div>
+      </header>
+      <div className="mx-auto grid max-w-[1600px] gap-6 px-4 py-6 md:grid-cols-[250px_1fr] md:px-8">
+        <aside className="h-fit rounded-2xl border border-white/10 bg-[#171d28] p-3">
+          <p className="px-3 pb-3 pt-2 text-[10px] font-black uppercase tracking-[.25em] text-slate-500">Administración SaaS</p>
+          <nav className="grid grid-cols-2 gap-1 md:grid-cols-1">
+            {nav.map(item => { const Icon = item.icon; return <button key={item.id} onClick={() => setSection(item.id)} className={'flex items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold transition ' + (section === item.id ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:bg-white/5')}><Icon className="h-4 w-4 shrink-0" />{item.label}</button>; })}
+          </nav>
+          <div className="mt-5 border-t border-white/10 pt-4">
+            <a href="/super-admin/condominios" className="flex items-center justify-between rounded-xl px-3 py-3 text-sm font-semibold text-slate-300 hover:bg-white/5">Directorio clásico <ExternalLink className="h-4 w-4" /></a>
+            <a href="/super-admin/condominios/nuevo" className="flex items-center justify-between rounded-xl px-3 py-3 text-sm font-semibold text-slate-300 hover:bg-white/5">Registrar condominio <Plus className="h-4 w-4" /></a>
+          </div>
+        </aside>
+
+        <main className="min-w-0 space-y-6">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div><p className="text-xs font-bold uppercase tracking-[.25em] text-amber-400">Super administrador</p><h1 className="mt-1 text-3xl font-black tracking-tight">{nav.find(n => n.id === section)?.label}</h1><p className="mt-1 text-sm text-slate-400">Gestión central de la plataforma y sus comunidades.</p></div>
+            {loading && <span className="flex items-center gap-2 text-xs text-slate-400"><Loader2 className="h-4 w-4 animate-spin" />Sincronizando Turso</span>}
+          </div>
+
+          {section === 'overview' && <>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {[
+                ['Condominios registrados',metric(0),Building2],
+                ['Condominios activos',metric(1),ShieldCheck],
+                ['Suscripciones vigentes',metric(2),CreditCard],
+                ['Suscripciones vencidas',metric(3),CalendarClock],
+                ['Pagos este mes',metric(4),CircleDollarSign],
+                ['Ingresos este mes',money(metric(5)),TrendingUp],
+                ['Contactos CRM',metric(6),Users],
+                ['Casos de soporte abiertos',metric(7),LifeBuoy],
+              ].map(([label,value,Icon]: any) => <Card key={label} className="border-white/10 bg-[#171d28] p-5"><div className="flex items-center justify-between text-slate-400"><span className="text-xs font-semibold">{label}</span><Icon className="h-5 w-5 text-amber-400" /></div><div className="mt-4 text-3xl font-black">{value}</div></Card>)}
+            </div>
+            <div className="grid gap-4 xl:grid-cols-2">
+              <Card className="border-white/10 bg-[#171d28] p-5"><h2 className="mb-4 text-lg font-bold">Condominios recientes</h2>{(data?.condos || []).slice(0,5).map(c => <div key={String(c[0])} className="flex items-center justify-between border-t border-white/5 py-3"><div><p className="font-semibold">{String(c[1])}</p><p className="text-xs text-slate-500">{String(c[0])}</p></div><span className="text-xs text-slate-400">{String(c[2])}</span></div>)}{!data?.condos.length && <p className="text-sm text-slate-400">No hay condominios registrados.</p>}<Button className="mt-3" variant="outline" onClick={() => setSection('condos')}>Ver directorio</Button></Card>
+              <Card className="border-white/10 bg-[#171d28] p-5"><h2 className="mb-4 text-lg font-bold">Actividad comercial reciente</h2>{(data?.payments || []).slice(0,5).map(p => <div key={String(p[0])} className="flex items-center justify-between border-t border-white/5 py-3"><div><p className="font-semibold">{String(p[2] || 'Condominio')}</p><p className="text-xs text-slate-500">{date(p[8])} · {String(p[6])}</p></div><span className="font-bold text-emerald-400">{money(p[4],String(p[5] || 'USD'))}</span></div>)}{!data?.payments.length && <p className="text-sm text-slate-400">Aún no hay pagos registrados.</p>}<Button className="mt-3" variant="outline" onClick={() => setSection('payments')}>Gestionar pagos</Button></Card>
+            </div>
+          </>}
+
+          {section === 'condos' && <Card className="border-white/10 bg-[#171d28] p-5"><div className="mb-4 flex flex-wrap justify-between gap-2"><h2 className="text-lg font-bold">Directorio de comunidades</h2><Button onClick={() => router.push('/super-admin/condominios/nuevo')}><Plus className="mr-2 h-4 w-4" />Registrar nuevo</Button></div>{(data?.condos || []).map(c => <div key={String(c[0])} className="flex flex-wrap items-center justify-between gap-3 border-t border-white/5 py-4"><div><p className="font-bold">{String(c[1])}</p><p className="text-xs text-slate-500">{String(c[0])} · Alta: {date(c[3])}</p></div><div className="flex items-center gap-3"><span className={'text-xs font-bold ' + (String(c[2]) === 'active' ? 'text-emerald-400' : 'text-red-400')}>{String(c[2])}</span><Button size="sm" onClick={() => router.push('/super-admin/condominios')}>Gestionar</Button></div></div>)}</Card>}
+
+          {section === 'plans' && <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+            <Card className="border-white/10 bg-[#171d28] p-5"><h2 className="mb-4 text-lg font-bold">Planes configurados</h2>{(data?.plans || []).map(p => <div key={String(p[0])} className="flex flex-wrap items-center justify-between gap-3 border-t border-white/5 py-4"><div><p className="font-bold">{String(p[1])}</p><p className="text-sm text-slate-400">{Number(p[2])} mes(es) · {money(p[3],String(p[4]))}</p></div><div className="flex items-center gap-3"><span className={'text-xs ' + (Number(p[5]) === 1 ? 'text-emerald-400' : 'text-slate-500')}>{Number(p[5]) === 1 ? 'Activo' : 'Inactivo'}</span><Button size="sm" variant="outline" onClick={() => void togglePlan(p)}>{Number(p[5]) === 1 ? 'Desactivar' : 'Activar'}</Button></div></div>)}{!data?.plans.length && <p className="text-sm text-slate-400">Aún no has creado planes.</p>}</Card>
+            <Card className="h-fit border-white/10 bg-[#171d28] p-5"><h2 className="mb-4 text-lg font-bold">Crear plan</h2><form onSubmit={createPlan} className="space-y-3"><Input value={planName} onChange={e=>setPlanName(e.target.value)} placeholder="Nombre (ej. Plan mensual)" required maxLength={80}/><select value={planDuration} onChange={e=>setPlanDuration(e.target.value)} className="h-10 w-full rounded-full border border-white/10 bg-[#10141c] px-4 text-sm"><option value="1">Mensual</option><option value="3">Trimestral</option><option value="6">Semestral</option><option value="12">Anual</option></select><Input type="number" min="0" step="0.01" value={planPrice} onChange={e=>setPlanPrice(e.target.value)} placeholder="Precio" required/><select value={planCurrency} onChange={e=>setPlanCurrency(e.target.value)} className="h-10 w-full rounded-full border border-white/10 bg-[#10141c] px-4 text-sm"><option>USD</option><option>VES</option><option>EUR</option></select><Button type="submit" className="w-full" disabled={saving}><Plus className="mr-2 h-4 w-4"/>Guardar plan</Button></form></Card>
+          </div>}
+
+          {section === 'subscriptions' && <Card className="border-white/10 bg-[#171d28] p-5"><h2 className="mb-4 text-lg font-bold">Suscripciones y vencimientos</h2>{(data?.subscriptions || []).map(s => <div key={String(s[0])} className="grid gap-2 border-t border-white/5 py-4 md:grid-cols-[1.4fr_1fr_1fr_1fr]"><div><p className="font-bold">{String(s[2] || s[1])}</p><p className="text-xs text-slate-500">{String(s[4] || 'Plan')}</p></div><div className="text-sm text-slate-300">Inicio: {date(s[6])}</div><div className="text-sm text-slate-300">Vence: {date(s[7])}</div><div><span className={'text-xs font-bold ' + (String(s[5]) === 'active' && new Date(String(s[7])) >= new Date() ? 'text-emerald-400' : 'text-amber-400')}>{String(s[5])}</span><p className="text-sm">{money(s[8],String(s[9] || 'USD'))}</p></div></div>)}{!data?.subscriptions.length && <p className="text-sm text-slate-400">No hay suscripciones registradas. Se generan al confirmar un pago.</p>}</Card>}
+
+          {section === 'payments' && <div className="space-y-4">
+            <Card className="border-white/10 bg-[#171d28] p-5"><h2 className="mb-4 text-lg font-bold">Registrar pago confirmado</h2><form onSubmit={registerPayment} className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              <select value={payCondo} onChange={e=>setPayCondo(e.target.value)} required className="h-10 rounded-full border border-white/10 bg-[#10141c] px-4 text-sm"><option value="">Seleccionar condominio</option>{activeCondos.map(c=><option key={String(c[0])} value={String(c[0])}>{String(c[1])}</option>)}</select>
+              <select value={payPlan} onChange={e=>setPayPlan(e.target.value)} required className="h-10 rounded-full border border-white/10 bg-[#10141c] px-4 text-sm"><option value="">Seleccionar plan</option>{activePlans.map(p=><option key={String(p[0])} value={String(p[0])}>{String(p[1])} · {money(p[3],String(p[4]))}</option>)}</select>
+              <Input type="number" min="0.01" step="0.01" value={payAmount} onChange={e=>setPayAmount(e.target.value)} placeholder="Monto recibido" required/>
+              <select value={payMethod} onChange={e=>setPayMethod(e.target.value)} className="h-10 rounded-full border border-white/10 bg-[#10141c] px-4 text-sm"><option>Transferencia</option><option>Pago móvil</option><option>Efectivo</option><option>Zelle</option><option>Otro</option></select>
+              <Input type="date" value={payDate} onChange={e=>setPayDate(e.target.value)} required/>
+              <Input value={payReference} onChange={e=>setPayReference(e.target.value)} placeholder="Referencia (opcional)"/>
+              <Input value={payNotes} onChange={e=>setPayNotes(e.target.value)} placeholder="Observaciones (opcional)" className="md:col-span-2"/>
+              <Button type="submit" disabled={saving}><CreditCard className="mr-2 h-4 w-4"/>Confirmar pago y activar plan</Button>
+            </form><p className="mt-3 text-xs text-amber-300/80">La confirmación registra el pago y crea la suscripción correspondiente. Verifica el comprobante antes de confirmar.</p></Card>
+            <Card className="border-white/10 bg-[#171d28] p-5"><h2 className="mb-4 text-lg font-bold">Historial de pagos</h2>{(data?.payments || []).map(p=><div key={String(p[0])} className="grid gap-1 border-t border-white/5 py-3 md:grid-cols-[1.5fr_1fr_1fr_1fr]"><div><p className="font-semibold">{String(p[2] || p[1])}</p><p className="text-xs text-slate-500">{String(p[6])} · {String(p[7] || 'Sin referencia')}</p></div><p className="text-sm text-slate-300">{date(p[8])}</p><p className="text-sm text-slate-400">Confirmado por {String(p[9])}</p><p className="font-bold text-emerald-400">{money(p[4],String(p[5] || 'USD'))}</p></div>)}{!data?.payments.length && <p className="text-sm text-slate-400">No hay pagos registrados.</p>}</Card>
+          </div>}
+
+          {section === 'crm' && <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+            <Card className="border-white/10 bg-[#171d28] p-5"><h2 className="mb-4 text-lg font-bold">Contactos y oportunidades</h2>{(data?.contacts || []).map(c=><div key={String(c[0])} className="border-t border-white/5 py-4"><div className="flex flex-wrap justify-between gap-2"><p className="font-bold">{String(c[1])}</p><span className="rounded-full bg-amber-500/10 px-3 py-1 text-xs text-amber-300">{String(c[5])}</span></div><p className="text-sm text-slate-400">{[c[3],c[2],c[4]].filter(Boolean).join(' · ')}</p>{c[6] && <p className="mt-1 text-xs text-slate-500">{String(c[6])}</p>}</div>)}{!data?.contacts.length && <p className="text-sm text-slate-400">Aún no hay contactos comerciales.</p>}</Card>
+            <Card className="h-fit border-white/10 bg-[#171d28] p-5"><h2 className="mb-4 text-lg font-bold">Agregar contacto</h2><form onSubmit={createContact} className="space-y-3"><Input value={contactName} onChange={e=>setContactName(e.target.value)} placeholder="Nombre o empresa" required/><Input type="email" value={contactEmail} onChange={e=>setContactEmail(e.target.value)} placeholder="Correo"/><Input value={contactPhone} onChange={e=>setContactPhone(e.target.value)} placeholder="Teléfono"/><Input value={contactCompany} onChange={e=>setContactCompany(e.target.value)} placeholder="Organización"/><select value={contactStage} onChange={e=>setContactStage(e.target.value)} className="h-10 w-full rounded-full border border-white/10 bg-[#10141c] px-4 text-sm"><option value="lead">Prospecto</option><option value="contacted">Contactado</option><option value="proposal">Propuesta</option><option value="customer">Cliente</option><option value="lost">No concretado</option></select><Input value={contactNotes} onChange={e=>setContactNotes(e.target.value)} placeholder="Notas"/><Button type="submit" className="w-full" disabled={saving}><Plus className="mr-2 h-4 w-4"/>Guardar contacto</Button></form></Card>
+          </div>}
+
+          {section === 'support' && <div className="space-y-4"><Card className="border-white/10 bg-[#171d28] p-5"><div className="mb-4 flex items-center justify-between"><h2 className="text-lg font-bold">Centro de soporte</h2><Button onClick={() => setSection('condos')} variant="outline">Ir a condominios</Button></div><p className="mb-4 text-sm text-slate-400">Desde el directorio puedes abrir una sesión de soporte administrativo en cada comunidad. Las operaciones de soporte existentes mantienen su registro de auditoría.</p>{(data?.tickets || []).map(t=><div key={String(t[0])} className="border-t border-white/5 py-4"><div className="flex flex-wrap justify-between gap-2"><p className="font-bold">{String(t[2])}</p><span className="text-xs text-amber-300">{String(t[4])} · {String(t[5])}</span></div><p className="text-sm text-slate-400">{String(t[3])}</p><p className="mt-1 text-xs text-slate-500">{String(t[1] || 'Consulta general')} · {date(t[6])}</p></div>)}{!data?.tickets.length && <p className="text-sm text-slate-400">No hay casos de soporte registrados todavía.</p>}</Card></div>}
+        </main>
+      </div>
+    </div>
+  );
+}
