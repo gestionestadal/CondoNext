@@ -46,6 +46,10 @@ export default function SuperAdminPage() {
   const [contactCompany, setContactCompany] = useState('');
   const [contactStage, setContactStage] = useState('lead');
   const [contactNotes, setContactNotes] = useState('');
+  const [ticketCondo, setTicketCondo] = useState('');
+  const [ticketSubject, setTicketSubject] = useState('');
+  const [ticketDescription, setTicketDescription] = useState('');
+  const [ticketPriority, setTicketPriority] = useState('normal');
   const router = useRouter();
   const { toast } = useToast();
 
@@ -97,6 +101,22 @@ export default function SuperAdminPage() {
     e.preventDefault();
     const ok = await submit({ action: 'create-contact', name: contactName, email: contactEmail, phone: contactPhone, company: contactCompany, stage: contactStage, notes: contactNotes }, 'Contacto agregado al CRM.');
     if (ok) { setContactName(''); setContactEmail(''); setContactPhone(''); setContactCompany(''); setContactNotes(''); }
+  };
+
+  const createTicket = async (e: FormEvent) => {
+    e.preventDefault();
+    const ok = await submit({ action: 'create-ticket', condoId: ticketCondo, subject: ticketSubject, description: ticketDescription, priority: ticketPriority }, 'Caso de soporte creado.');
+    if (ok) { setTicketSubject(''); setTicketDescription(''); setTicketCondo(''); setTicketPriority('normal'); }
+  };
+  const updateContactStage = async (contact: unknown[], stage: string) => {
+    await submit({ action: 'update-contact', contactId: contact[0], stage }, 'Etapa del contacto actualizada.');
+  };
+  const updateTicketStatus = async (ticket: unknown[], status: string) => {
+    await submit({ action: 'update-ticket', ticketId: ticket[0], status }, 'Estado del caso actualizado.');
+  };
+  const cancelSubscription = async (subscription: unknown[]) => {
+    if (!window.confirm('¿Seguro que deseas cancelar esta suscripción?')) return;
+    await submit({ action: 'update-subscription', subscriptionId: subscription[0], status: 'cancelled' }, 'Suscripción cancelada.');
   };
 
   const togglePlan = async (plan: unknown[]) => {
@@ -184,11 +204,11 @@ export default function SuperAdminPage() {
           </div>}
 
           {section === 'crm' && <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
-            <Card className="border-white/10 bg-[#171d28] p-5"><h2 className="mb-4 text-lg font-bold">Contactos y oportunidades</h2>{(data?.contacts || []).map(c=><div key={String(c[0])} className="border-t border-white/5 py-4"><div className="flex flex-wrap justify-between gap-2"><p className="font-bold">{String(c[1])}</p><span className="rounded-full bg-amber-500/10 px-3 py-1 text-xs text-amber-300">{String(c[5])}</span></div><p className="text-sm text-slate-400">{[c[3],c[2],c[4]].filter(Boolean).join(' · ')}</p>{Boolean(c[6]) && <p className="mt-1 text-xs text-slate-500">{String(c[6])}</p>}</div>)}{!data?.contacts.length && <p className="text-sm text-slate-400">Aún no hay contactos comerciales.</p>}</Card>
+            <Card className="border-white/10 bg-[#171d28] p-5"><h2 className="mb-4 text-lg font-bold">Contactos y oportunidades</h2>{(data?.contacts || []).map(c=><div key={String(c[0])} className="border-t border-white/5 py-4"><div className="flex flex-wrap justify-between gap-2"><p className="font-bold">{String(c[1])}</p><select aria-label={'Etapa de '+String(c[1])} value={String(c[5])} disabled={saving} onChange={e=>void updateContactStage(c,e.target.value)} className="h-9 rounded-full border border-white/10 bg-[#10141c] px-3 text-xs"><option value="lead">Prospecto</option><option value="contacted">Contactado</option><option value="proposal">Propuesta</option><option value="customer">Cliente</option><option value="lost">No concretado</option></select></div><p className="text-sm text-slate-400">{[c[3],c[2],c[4]].filter(Boolean).join(' · ')}</p>{Boolean(c[6]) && <p className="mt-1 text-xs text-slate-500">{String(c[6])}</p>}</div>)}{!data?.contacts.length && <p className="text-sm text-slate-400">Aún no hay contactos comerciales.</p>}</Card>
             <Card className="h-fit border-white/10 bg-[#171d28] p-5"><h2 className="mb-4 text-lg font-bold">Agregar contacto</h2><form onSubmit={createContact} className="space-y-3"><Input value={contactName} onChange={e=>setContactName(e.target.value)} placeholder="Nombre o empresa" required/><Input type="email" value={contactEmail} onChange={e=>setContactEmail(e.target.value)} placeholder="Correo"/><Input value={contactPhone} onChange={e=>setContactPhone(e.target.value)} placeholder="Teléfono"/><Input value={contactCompany} onChange={e=>setContactCompany(e.target.value)} placeholder="Organización"/><select value={contactStage} onChange={e=>setContactStage(e.target.value)} className="h-10 w-full rounded-full border border-white/10 bg-[#10141c] px-4 text-sm"><option value="lead">Prospecto</option><option value="contacted">Contactado</option><option value="proposal">Propuesta</option><option value="customer">Cliente</option><option value="lost">No concretado</option></select><Input value={contactNotes} onChange={e=>setContactNotes(e.target.value)} placeholder="Notas"/><Button type="submit" className="w-full" disabled={saving}><Plus className="mr-2 h-4 w-4"/>Guardar contacto</Button></form></Card>
           </div>}
 
-          {section === 'support' && <div className="space-y-4"><Card className="border-white/10 bg-[#171d28] p-5"><div className="mb-4 flex items-center justify-between"><h2 className="text-lg font-bold">Centro de soporte</h2><Button onClick={() => setSection('condos')} variant="outline">Ir a condominios</Button></div><p className="mb-4 text-sm text-slate-400">Desde el directorio puedes abrir una sesión de soporte administrativo en cada comunidad. Las operaciones de soporte existentes mantienen su registro de auditoría.</p>{(data?.tickets || []).map(t=><div key={String(t[0])} className="border-t border-white/5 py-4"><div className="flex flex-wrap justify-between gap-2"><p className="font-bold">{String(t[2])}</p><span className="text-xs text-amber-300">{String(t[4])} · {String(t[5])}</span></div><p className="text-sm text-slate-400">{String(t[3])}</p><p className="mt-1 text-xs text-slate-500">{String(t[1] || 'Consulta general')} · {date(t[6])}</p></div>)}{!data?.tickets.length && <p className="text-sm text-slate-400">No hay casos de soporte registrados todavía.</p>}</Card></div>}
+          {section === 'support' && <div className="space-y-4"><Card className="border-white/10 bg-[#171d28] p-5"><h2 className="mb-4 text-lg font-bold">Abrir caso de soporte</h2><form onSubmit={createTicket} className="grid gap-3 md:grid-cols-2"><select value={ticketCondo} onChange={e=>setTicketCondo(e.target.value)} className="h-10 rounded-full border border-white/10 bg-[#10141c] px-4 text-sm"><option value="">Consulta general (sin condominio)</option>{(data?.condos || []).map(co=><option key={String(co[0])} value={String(co[0])}>{String(co[1])}</option>)}</select><select value={ticketPriority} onChange={e=>setTicketPriority(e.target.value)} className="h-10 rounded-full border border-white/10 bg-[#10141c] px-4 text-sm"><option value="low">Baja</option><option value="normal">Normal</option><option value="high">Alta</option><option value="urgent">Urgente</option></select><Input value={ticketSubject} onChange={e=>setTicketSubject(e.target.value)} placeholder="Asunto del caso" required maxLength={160}/><Input value={ticketDescription} onChange={e=>setTicketDescription(e.target.value)} placeholder="Descripción detallada" required maxLength={4000} className="md:col-span-2"/><Button type="submit" disabled={saving}><Plus className="mr-2 h-4 w-4"/>Crear caso</Button></form></Card><Card className="border-white/10 bg-[#171d28] p-5"><div className="mb-4 flex items-center justify-between"><h2 className="text-lg font-bold">Centro de soporte</h2><Button onClick={() => setSection('condos')} variant="outline">Ir a condominios</Button></div><p className="mb-4 text-sm text-slate-400">Desde el directorio puedes abrir una sesión de soporte administrativo en cada comunidad. Las operaciones de soporte existentes mantienen su registro de auditoría.</p>{(data?.tickets || []).map(t=><div key={String(t[0])} className="border-t border-white/5 py-4"><div className="flex flex-wrap justify-between gap-2"><div><p className="font-bold">{String(t[2])}</p><p className="text-xs text-slate-500">{String(t[1] || 'Consulta general')} · {date(t[6])}</p></div><select aria-label={'Estado de '+String(t[2])} value={String(t[5])} disabled={saving} onChange={e=>void updateTicketStatus(t,e.target.value)} className="h-9 rounded-full border border-white/10 bg-[#10141c] px-3 text-xs"><option value="open">Abierto</option><option value="in_progress">En progreso</option><option value="resolved">Resuelto</option><option value="closed">Cerrado</option></select></div><p className="mt-2 text-xs text-amber-300">Prioridad: {String(t[4])}</p><p className="text-sm text-slate-400">{String(t[3])}</p></div>)}{!data?.tickets.length && <p className="text-sm text-slate-400">No hay casos de soporte registrados todavía.</p>}</Card></div>}
         </main>
       </div>
     </div>
