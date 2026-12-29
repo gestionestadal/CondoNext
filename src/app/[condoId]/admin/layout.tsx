@@ -10,8 +10,6 @@ import {
     ClipboardList,
     Plus,
     Loader2,
-    ArrowLeftCircle,
-    AlertTriangle,
     FileSearch,
     Receipt,
     BookCopy,
@@ -19,7 +17,7 @@ import {
     Coins,
     Wallet
 } from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { usePathname, useRouter, useParams } from 'next/navigation';
 import { DashboardLayout, type NavItem } from '@/components/dashboard-layout';
 import { useAuth } from '@/hooks/use-auth';
@@ -33,7 +31,6 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     const router = useRouter();
     const params = useParams();
     const condoId = params?.condoId as string;
-    const [supportCondoId, setSupportCondoId] = useState<string | null>(null);
 
     const adminNavItems: NavItem[] = [
         { href: `/${condoId}/admin/dashboard`, icon: Home, label: "Dashboard" },
@@ -93,9 +90,6 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
 
 
     useEffect(() => {
-        const mode = localStorage.getItem('support_condo_id');
-        setSupportCondoId(mode);
-
         if (!loading) {
             if (!user) {
                 router.replace('/login?role=admin');
@@ -112,11 +106,6 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
         }
     }, [role, loading, user, router]);
     
-    const exitSupportMode = () => {
-        localStorage.removeItem('support_condo_id');
-        router.push('/super-admin');
-    };
-
     const userRoleLower = role?.toLowerCase();
     // Acceso exclusivo para super-admin y admin.
     const authorized = userRoleLower === 'admin' || userRoleLower === 'super-admin';
@@ -134,26 +123,21 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
 
     return (
         <div className="flex flex-col min-h-screen bg-background">
-            {supportCondoId && (
-                <div className="bg-[#f59e0b] text-[#020617] py-2 px-4 shadow-lg border-b border-amber-600 flex justify-between items-center z-[110] sticky top-0">
-                    <div className="flex items-center gap-3">
-                        <AlertTriangle className="w-4 h-4 animate-pulse" />
-                        <span className="text-[11px] font-black uppercase tracking-tight italic">
-                            Modo Soporte: <span className="bg-[#020617] text-white px-2 py-0.5 rounded ml-1">{supportCondoId}</span>
-                        </span>
-                    </div>
-                    <Button 
-                        onClick={exitSupportMode}
-                        variant="secondary"
+            {userRoleLower === 'super-admin' && (
+                <div className="flex justify-end px-4 pt-2">
+                    <Button
+                        type="button"
                         size="sm"
-                        className="bg-[#020617] text-white hover:bg-slate-800 rounded-full font-black text-[9px] uppercase px-4 h-7"
+                        variant="outline"
+                        onClick={async () => {
+                            const response = await fetch('/api/super-admin/support/context', { method: 'DELETE', credentials: 'same-origin' });
+                            if (response.ok) router.replace('/super-admin/condominios');
+                        }}
                     >
-                        <ArrowLeftCircle className="w-3 h-3 mr-2" /> 
-                        Volver
+                        Volver al panel global
                     </Button>
                 </div>
             )}
-
             <Header />
 
             <div className="flex flex-1 overflow-hidden">
