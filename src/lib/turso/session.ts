@@ -166,6 +166,7 @@ export async function getSupportContext(): Promise<EfasSupportContext | null> {
 
 export async function endSupportContext(): Promise<void> {
   const session = await getSession();
+  if (!session || session.role !== 'super-admin') throw new Error('FORBIDDEN');
   const context = await getSupportContext();
   const jar = await cookies();
   jar.set(SUPPORT_COOKIE_NAME, '', {
