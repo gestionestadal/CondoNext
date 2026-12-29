@@ -134,7 +134,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                             if (response.ok) {
                                 localStorage.removeItem('activeCondoId');
                                 localStorage.removeItem('workingCondoId');
-                                router.replace('/super-admin/condominios');
+                                window.location.assign('/super-admin/condominios');
                             }
                         }}
                     >
