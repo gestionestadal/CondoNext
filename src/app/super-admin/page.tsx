@@ -118,10 +118,6 @@ export default function SuperAdminPage() {
   const updateTicketStatus = async (ticket: unknown[], status: string) => {
     await submit({ action: 'update-ticket', ticketId: ticket[0], status }, 'Estado del caso actualizado.');
   };
-  const cancelSubscription = async (subscription: unknown[]) => {
-    if (!window.confirm('¿Seguro que deseas cancelar esta suscripción?')) return;
-    await submit({ action: 'update-subscription', subscriptionId: subscription[0], status: 'cancelled' }, 'Suscripción cancelada.');
-  };
 
   const togglePlan = async (plan: unknown[]) => {
     await submit({ action: 'toggle-plan', planId: plan[0], active: Number(plan[5]) !== 1 }, Number(plan[5]) === 1 ? 'Plan desactivado.' : 'Plan activado.');
