@@ -360,6 +360,11 @@ async function handleBatch(request: Request) {
       }
     }
     await tursoBatch(ctx.db.databaseUrl, ctx.db.databaseToken, statements);
+    if (ctx.session.role === 'super-admin') {
+      for (const op of body.operations) {
+        await recordSupportAudit(ctx.session.userId, ctx.condoId, 'support.data.' + op.action, op.collection, op.id);
+      }
+    }
     return NextResponse.json({ ok: true, applied: body.operations.length });
   } catch (error) {
     return fail(error);
@@ -466,6 +471,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ col
           { status: 409 }
         );
       }
+      if (ctx.session.role === 'super-admin') await recordSupportAudit(ctx.session.userId, ctx.condoId, 'support.data.update', ctx.collection, id);
       return NextResponse.json({ ok: true, id, version: body.expectedVersion + 1 });
     }
     const saved = await tursoExecute(
@@ -477,6 +483,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ col
     if (saved.rowsAffected !== 1) {
       return NextResponse.json({ error: 'El documento ya existe. Recarga antes de modificarlo.' }, { status: 409 });
     }
+    if (ctx.session.role === 'super-admin') await recordSupportAudit(ctx.session.userId, ctx.condoId, 'support.data.create', ctx.collection, id);
     return NextResponse.json({ ok: true, id, version: 1 }, { status: 201 });
   } catch (error) {
     return fail(error);
@@ -512,6 +519,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
     if (deleted.rowsAffected !== 1) {
       return NextResponse.json({ error: 'El documento cambió o ya no existe. Recarga e inténtalo de nuevo.' }, { status: 409 });
     }
+    if (ctx.session.role === 'super-admin') await recordSupportAudit(ctx.session.userId, ctx.condoId, 'support.data.delete', ctx.collection, body.id);
     return NextResponse.json({ ok: true });
   } catch (error) {
     return fail(error);
