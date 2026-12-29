@@ -22,15 +22,28 @@ export async function POST(request: Request) {
     if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
       return NextResponse.json({ error: 'No autorizado.' }, { status: 401 });
     }
+
     await ensureTursoRegistrySchema();
     const { url, token } = getTursoRegistryConfig();
-    const count = await tursoExecute(url, token, 'SELECT COUNT(*) FROM auth_users');
-    if (Number(count.rows[0]?.[0] ?? 0) > 0) return NextResponse.json({ error: 'El bootstrap ya fue utilizado.' }, { status: 409 });
     const hash = await hashPassword(password);
-    await tursoExecute(url, token,
-      "INSERT INTO auth_users (user_id,email,password_hash,role,condo_id,active) VALUES (?,?,?,'super-admin',NULL,1)", [randomUUID(), email, hash]);
+
+    // Una sola sentencia serializa la condición de tabla vacía y la inserción.
+    // La restricción UNIQUE(email) permanece como segunda barrera de concurrencia.
+    const inserted = await tursoExecute(
+      url,
+      token,
+      "INSERT INTO auth_users (user_id,email,password_hash,role,condo_id,active) SELECT ?,?,?, 'super-admin',NULL,1 WHERE NOT EXISTS (SELECT 1 FROM auth_users)",
+      [randomUUID(), email, hash]
+    );
+    if (inserted.rowsAffected !== 1) {
+      return NextResponse.json({ error: 'El bootstrap ya fue utilizado.' }, { status: 409 });
+    }
     return NextResponse.json({ ok: true, message: 'Administrador inicial creado. Retira todas las variables EFAS_BOOTSTRAP_* del servidor.' }, { status: 201 });
-  } catch {
+  } catch (error) {
+    const message = error instanceof Error ? error.message.toLowerCase() : '';
+    if (message.includes('unique') || message.includes('constraint')) {
+      return NextResponse.json({ error: 'El bootstrap ya fue utilizado.' }, { status: 409 });
+    }
     return NextResponse.json({ error: 'No se pudo inicializar la cuenta. Verifica las variables de servidor y la base Turso.' }, { status: 500 });
   }
 }

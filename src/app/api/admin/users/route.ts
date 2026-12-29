@@ -9,10 +9,9 @@ export const runtime = 'nodejs';
 
 function sameOriginCheck(request: Request): void {
   const origin = request.headers.get('origin');
-  if (!origin) return;
   const rawHost = request.headers.get('x-forwarded-host') || request.headers.get('host') || '';
   const host = rawHost.split(',')[0].trim();
-  if (!host) return;
+  if (!origin || !host) throw new Error('FORBIDDEN');
   let originHost = '';
   try {
     originHost = new URL(origin).host;

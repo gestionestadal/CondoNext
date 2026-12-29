@@ -23,71 +23,64 @@ function isValidCronRequest(request: Request): boolean {
 
 function sameOriginCheck(request: Request): void {
   const origin = request.headers.get('origin');
-  if (!origin) return;
   const rawHost = request.headers.get('x-forwarded-host') || request.headers.get('host') || '';
   const host = rawHost.split(',')[0].trim();
-  if (!host) return;
-  let originHost = '';
+  if (!origin || !host) throw new Error('FORBIDDEN');
   try {
-    originHost = new URL(origin).host;
+    if (new URL(origin).host !== host) throw new Error('FORBIDDEN');
   } catch {
     throw new Error('FORBIDDEN');
   }
-  if (originHost !== host) throw new Error('FORBIDDEN');
 }
 
+/**
+ * GET es estrictamente de lectura: consulta BCV, pero nunca escribe en Turso.
+ * La sincronización persistente se reserva para POST o para el cron autenticado.
+ */
 export async function GET(request: Request) {
   try {
     const url = new URL(request.url);
     const scope = url.searchParams.get('scope');
-    const force = url.searchParams.get('force') === '1';
-    const requestedCondoId = url.searchParams.get('condoId')?.trim() || '';
 
-    // 1. Ejecución automática diaria (Vercel Cron) o global por super-admin
+    // El único GET que puede modificar datos es el cron autenticado por secreto.
+    if (scope === 'all' && isValidCronRequest(request)) {
+      const result = await syncAllCondosExchangeRates(true);
+      return NextResponse.json({ ok: true, mode: 'cron', source: BCV_RATE_URL, ...result });
+    }
     if (scope === 'all') {
-      if (isValidCronRequest(request)) {
-        const result = await syncAllCondosExchangeRates(true);
-        return NextResponse.json({ ok: true, mode: 'cron', source: BCV_RATE_URL, ...result });
-      }
-      const session = await getSession();
-      if (!session) return NextResponse.json({ error: 'UNAUTHORIZED' }, { status: 401 });
-      if (session.role !== 'super-admin') return NextResponse.json({ error: 'FORBIDDEN' }, { status: 403 });
-      const result = await syncAllCondosExchangeRates(force);
-      return NextResponse.json({ ok: true, mode: 'manual-all', source: BCV_RATE_URL, ...result });
+      return NextResponse.json({ error: 'La sincronización manual requiere POST.' }, { status: 405, headers: { Allow: 'POST' } });
     }
 
-    // 2. Sincronización automática en tiempo real por usuario autenticado
     const session = await getSession();
     if (!session) return NextResponse.json({ error: 'UNAUTHORIZED' }, { status: 401 });
-
+    const requestedCondoId = url.searchParams.get('condoId')?.trim() || '';
     const support = session.role === 'super-admin' ? await getSupportContext() : null;
     const condoId = session.role === 'super-admin' ? support?.condoId ?? null : session.condoId;
-    if (
-      (session.role === 'super-admin' && requestedCondoId && requestedCondoId !== condoId) ||
-      (session.role !== 'super-admin' && requestedCondoId && requestedCondoId !== session.condoId)
-    ) {
+
+    if (session.role === 'super-admin' && requestedCondoId && requestedCondoId !== condoId) {
+      return NextResponse.json({ error: 'FORBIDDEN' }, { status: 403 });
+    }
+    if (session.role !== 'super-admin' && requestedCondoId && requestedCondoId !== session.condoId) {
+      return NextResponse.json({ error: 'FORBIDDEN' }, { status: 403 });
+    }
+    if (session.role === 'super-admin' && requestedCondoId && !condoId) {
       return NextResponse.json({ error: 'FORBIDDEN' }, { status: 403 });
     }
 
-    // Si es super-admin fuera de un condominio, devolver solo la tasa vigente de BCV Today
-    if (!condoId) {
-      const bcv = await fetchBcvRatesLast60Days(force && session.role === 'super-admin');
-      return NextResponse.json({
-        ok: true,
-        activeRate: bcv.latest.rate,
-        rateDate: bcv.latest.date,
-        effectiveDate: bcv.latest.effectiveDate || bcv.latest.date,
-        totalRates: bcv.history.length,
-        updated: false,
-        lastSyncAt: bcv.fetchedAt,
-        source: BCV_RATE_URL,
-      });
+    const bcv = await fetchBcvRatesLast60Days(false);
+    if (session.role === 'super-admin' && condoId) {
+      await recordSupportAudit(session.userId, condoId, 'support.bcv.read').catch(() => undefined);
     }
-
-    const canForce = force && (session.role === 'admin' || session.role === 'super-admin');
-    const result = await syncCondoExchangeRates(condoId, { force: canForce });
-    if (session.role === 'super-admin') await recordSupportAudit(session.userId, condoId, 'support.bcv.sync').catch(() => undefined);
-    return NextResponse.json({ ok: true, ...result });
+    return NextResponse.json({
+      ok: true,
+      activeRate: bcv.latest.rate,
+      rateDate: bcv.latest.date,
+      effectiveDate: bcv.latest.effectiveDate || bcv.latest.date,
+      totalRates: bcv.history.length,
+      updated: false,
+      lastSyncAt: bcv.fetchedAt,
+      source: BCV_RATE_URL,
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
     const status = message === 'CONDO_NOT_FOUND' ? 404 : message === 'FORBIDDEN' ? 403 : 502;
@@ -98,7 +91,7 @@ export async function GET(request: Request) {
             ? 'Condominio no encontrado.'
             : status === 403
               ? 'Acceso denegado.'
-              : 'No se pudo sincronizar la tasa BCV en este momento.',
+              : 'No se pudo consultar la tasa BCV en este momento.',
       },
       { status }
     );
@@ -122,6 +115,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'Solo el superadministrador puede sincronizar todos los condominios.' }, { status: 403 });
       }
       const result = await syncAllCondosExchangeRates(true);
+      await recordSupportAudit(session.userId, 'global', 'support.bcv.sync-all').catch(() => undefined);
       return NextResponse.json({ ok: true, source: BCV_RATE_URL, ...result });
     }
 
@@ -137,7 +131,9 @@ export async function POST(request: Request) {
     }
 
     const result = await syncCondoExchangeRates(condoId, { force: true });
-    if (session.role === 'super-admin') await recordSupportAudit(session.userId, condoId, 'support.bcv.sync').catch(() => undefined);
+    if (session.role === 'super-admin') {
+      await recordSupportAudit(session.userId, condoId, 'support.bcv.sync').catch(() => undefined);
+    }
     return NextResponse.json({ ok: true, ...result });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
