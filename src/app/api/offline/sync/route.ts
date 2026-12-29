@@ -70,7 +70,10 @@ async function writeStatements(ops: any[], session: any, condoId: string, db: an
     const parts = op.collection.split('/');
     const pathCondo = parts[0] === 'condominios' ? parts[1] : null;
     if (pathCondo && pathCondo !== condoId) throw new Error('El lote no puede cruzar condominios.');
-    let expected = typeof op.expectedVersion === 'number' && Number.isInteger(op.expectedVersion) ? op.expectedVersion : null;
+    if (typeof op.expectedVersion !== 'number' || !Number.isInteger(op.expectedVersion) || op.expectedVersion < 0) {
+      throw new Error('Cada operación offline debe incluir expectedVersion; usa 0 únicamente al crear un documento.');
+    }
+    let expected: number = op.expectedVersion;
     const data = op.data;
     if (session.role === 'admin' && !op.collection.startsWith('condominios/' + session.condoId + '/')) {
       throw new Error('Operación no autorizada.');
@@ -98,13 +101,13 @@ async function writeStatements(ops: any[], session: any, condoId: string, db: an
         if (ownerIdOf(oldData) !== session.userId || (leaf === 'payments' && oldData?.status !== 'pendiente')) {
           throw new Error('No puedes modificar un documento de otro usuario o un pago ya procesado.');
         }
-        expected = Number(old.rows[0][1]);
+        if (expected !== Number(old.rows[0][1])) throw new Error('Conflicto de versión: el documento cambió desde la última lectura.');
       } else {
-        expected = 0;
+        if (expected !== 0) throw new Error('Conflicto de versión: el documento ya no existe.');
       }
     }
     if (op.action === 'delete') {
-      if (expected !== null) statements.push(versionGuard(op.collection, op.id, expected));
+      statements.push(versionGuard(op.collection, op.id, expected));
       statements.push({
         sql: 'DELETE FROM app_documents WHERE collection_name=? AND document_id=?',
         args: [op.collection, op.id],
@@ -115,9 +118,9 @@ async function writeStatements(ops: any[], session: any, condoId: string, db: an
       throw new Error('Contenido documental inválido o demasiado grande.');
     }
     const json = JSON.stringify(data);
-    if (expected === null) {
+    if (expected === 0) {
       statements.push({
-        sql: 'INSERT INTO app_documents(collection_name,document_id,document_json,version) VALUES(?,?,?,1) ON CONFLICT(collection_name,document_id) DO UPDATE SET document_json=excluded.document_json,version=app_documents.version+1,updated_at=CURRENT_TIMESTAMP',
+        sql: 'INSERT INTO app_documents(collection_name,document_id,document_json,version) VALUES(?,?,?,1)',
         args: [op.collection, op.id, json],
       });
     } else {
@@ -200,8 +203,10 @@ export async function POST(request: Request) {
           const pathParts = collection.split('/');
           const pathCondo = pathParts[0] === 'condominios' ? pathParts[1] : null;
           if (pathCondo && pathCondo !== condoId) throw new Error('La operación offline intenta cruzar condominios.');
-          let expected =
-            Number.isInteger(payload.expectedVersion) && payload.expectedVersion >= 0 ? payload.expectedVersion : null;
+          if (!Number.isInteger(payload.expectedVersion) || payload.expectedVersion < 0) {
+            throw new Error('La operación offline debe incluir expectedVersion.');
+          }
+          let expected: number = payload.expectedVersion;
           if (session.role === 'admin' && !collection.startsWith('condominios/' + session.condoId + '/')) {
             throw new Error('Operación no autorizada.');
           }
@@ -228,12 +233,12 @@ export async function POST(request: Request) {
               if (ownerIdOf(oldData) !== session.userId || (leaf === 'payments' && oldData?.status !== 'pendiente')) {
                 throw new Error('No puedes modificar un documento de otro usuario o un pago ya procesado.');
               }
-              expected = Number(old.rows[0][1]);
+              if (expected !== Number(old.rows[0][1])) throw new Error('Conflicto de versión: el documento cambió desde la última lectura.');
             } else {
-              expected = 0;
+              if (expected !== 0) throw new Error('Conflicto de versión: el documento ya no existe.');
             }
           }
-          if (expected !== null) statements.push(versionGuard(collection, id, expected));
+          statements.push(versionGuard(collection, id, expected));
           if (op.action === 'delete') {
             statements.push({
               sql: 'DELETE FROM app_documents WHERE collection_name=? AND document_id=?',
@@ -243,10 +248,17 @@ export async function POST(request: Request) {
             if (!data || typeof data !== 'object' || Array.isArray(data) || JSON.stringify(data).length > 500000) {
               throw new Error('Contenido inválido.');
             }
-            statements.push({
-              sql: 'INSERT INTO app_documents(collection_name,document_id,document_json,version) VALUES(?,?,?,1) ON CONFLICT(collection_name,document_id) DO UPDATE SET document_json=excluded.document_json,version=app_documents.version+1,updated_at=CURRENT_TIMESTAMP',
-              args: [collection, id, JSON.stringify(data)],
-            });
+            if (expected === 0) {
+              statements.push({
+                sql: 'INSERT INTO app_documents(collection_name,document_id,document_json,version) VALUES(?,?,?,1)',
+                args: [collection, id, JSON.stringify(data)],
+              });
+            } else {
+              statements.push({
+                sql: "UPDATE app_documents SET document_json=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE collection_name=? AND document_id=? AND version=?",
+                args: [JSON.stringify(data), collection, id, expected],
+              });
+            }
           }
         }
         statements.push({
