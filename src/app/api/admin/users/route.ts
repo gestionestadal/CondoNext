@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { ensureTenantSchema, ensureTursoRegistrySchema, findCondoDatabase, getTursoRegistryConfig } from '@/lib/turso/registry';
 import { tursoExecute } from '@/lib/turso/http';
-import { hashPassword, requireAdminSession } from '@/lib/turso/session';
+import { hashPassword, requireAdminSession, getSupportContext, recordSupportAudit } from '@/lib/turso/session';
 import { blockIfDemoReadOnly } from '@/lib/edition-guard';
 
 export const runtime = 'nodejs';
@@ -30,8 +30,12 @@ export async function POST(request: Request) {
     const session = await requireAdminSession();
     const body = await request.json();
     const requestedCondoId = typeof body.condoId === 'string' ? body.condoId.trim() : '';
-    const condoId = session.role === 'super-admin' ? requestedCondoId : session.condoId;
+    const support = session.role === 'super-admin' ? await getSupportContext() : null;
+    const condoId = session.role === 'super-admin' ? support?.condoId ?? null : session.condoId;
 
+    if (session.role === 'super-admin' && (!condoId || (requestedCondoId && requestedCondoId !== condoId))) {
+      return NextResponse.json({ error: 'Debes seleccionar el condominio desde el panel global antes de administrar sus usuarios.' }, { status: 403 });
+    }
     if (!condoId || !/^[a-zA-Z0-9_-]{3,120}$/.test(condoId)) {
       return NextResponse.json({ error: 'Debes indicar un condominio válido.' }, { status: 400 });
     }
@@ -117,6 +121,7 @@ export async function POST(request: Request) {
       throw profileError;
     }
 
+    if (session.role === 'super-admin') await recordSupportAudit(session.userId, condoId, 'support.users.create', 'auth_users', userId).catch(() => undefined);
     return NextResponse.json(
       { ok: true, userId, email, role: authRole, condoId, name },
       { status: 201 }
@@ -163,7 +168,11 @@ export async function DELETE(request: Request) {
       [userId]
     );
 
-    let targetCondoId = session.role === 'super-admin' ? requestedCondoId : session.condoId;
+    const support = session.role === 'super-admin' ? await getSupportContext() : null;
+    let targetCondoId = session.role === 'super-admin' ? support?.condoId ?? '' : session.condoId ?? '';
+    if (session.role === 'super-admin' && (!targetCondoId || (requestedCondoId && requestedCondoId !== targetCondoId))) {
+      return NextResponse.json({ error: 'Debes seleccionar el condominio desde el panel global antes de administrar sus usuarios.' }, { status: 403 });
+    }
     if (account.rows.length) {
       const accountRole = String(account.rows[0][0]);
       const accountCondoId = String(account.rows[0][1] || '');
@@ -173,8 +182,8 @@ export async function DELETE(request: Request) {
       if (session.role === 'admin' && accountCondoId !== session.condoId) {
         return NextResponse.json({ error: 'La cuenta no pertenece a este condominio.' }, { status: 403 });
       }
-      if (session.role === 'super-admin' && requestedCondoId && accountCondoId !== requestedCondoId) {
-        return NextResponse.json({ error: 'La cuenta no pertenece al condominio indicado.' }, { status: 403 });
+      if (session.role === 'super-admin' && accountCondoId !== targetCondoId) {
+        return NextResponse.json({ error: 'La cuenta no pertenece al condominio seleccionado en soporte.' }, { status: 403 });
       }
       targetCondoId = accountCondoId;
       await tursoExecute(
@@ -207,6 +216,7 @@ export async function DELETE(request: Request) {
         [userId, targetCondoId]
       );
     }
+    if (session.role === 'super-admin') await recordSupportAudit(session.userId, targetCondoId, 'support.users.delete', 'auth_users', userId).catch(() => undefined);
     return NextResponse.json({ ok: true, userId });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
