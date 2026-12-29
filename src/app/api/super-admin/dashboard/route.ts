@@ -41,7 +41,7 @@ export async function GET() {
         (SELECT COUNT(*) FROM condo_registry) AS condos,
         (SELECT COUNT(*) FROM condo_registry WHERE status='active') AS active_condos,
         (SELECT COUNT(*) FROM condo_subscriptions WHERE status='active' AND date(ends_at)>=date('now')) AS active_subscriptions,
-        (SELECT COUNT(*) FROM condo_subscriptions WHERE status='active' AND date(ends_at)<date('now')) AS expired_subscriptions,
+        (SELECT COUNT(*) FROM condo_subscriptions WHERE status='expired' OR (status='active' AND date(ends_at)<date('now'))) AS expired_subscriptions,
         (SELECT COUNT(*) FROM subscription_payments WHERE strftime('%Y-%m',paid_at)=strftime('%Y-%m','now')) AS payments_month,
         (SELECT COALESCE(SUM(amount),0) FROM subscription_payments WHERE strftime('%Y-%m',paid_at)=strftime('%Y-%m','now')) AS revenue_month,
         (SELECT COUNT(*) FROM crm_contacts) AS contacts,
