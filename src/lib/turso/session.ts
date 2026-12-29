@@ -76,11 +76,14 @@ export async function clearLoginFailures(email: string): Promise<void> {
 export async function createSession(session: Omit<EfasSession, 'exp'>): Promise<void> {
   const payload = Buffer.from(JSON.stringify({ ...session, exp: Math.floor(Date.now() / 1000) + SESSION_SECONDS })).toString('base64url');
   const jar = await cookies();
+  // Una nueva autenticación nunca hereda el contexto de soporte de una sesión anterior.
+  jar.set('efas_support_context', '', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', path: '/', maxAge: 0 });
   jar.set(COOKIE_NAME, `${payload}.${sign(payload)}`, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: SESSION_SECONDS });
 }
 export async function clearSession(): Promise<void> {
   const jar = await cookies();
   jar.set(COOKIE_NAME, '', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 0 });
+  jar.set('efas_support_context', '', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', path: '/', maxAge: 0 });
 }
 export async function getSession(): Promise<EfasSession | null> {
   const jar = await cookies();
@@ -116,6 +119,89 @@ export async function requireAdminSession(): Promise<EfasSession> {
   }
   return session;
 }
+
+const SUPPORT_COOKIE_NAME = 'efas_support_context';
+const SUPPORT_CONTEXT_SECONDS = 60 * 60 * 2;
+export interface EfasSupportContext { userId: string; condoId: string; exp: number; }
+function signSupport(value: string): string { return createHmac('sha256', secret()).update('support:' + value).digest('base64url'); }
+
+export async function startSupportContext(condoId: string): Promise<void> {
+  const session = await getSession();
+  if (!session || session.role !== 'super-admin') throw new Error('FORBIDDEN');
+  const { findCondoDatabase } = await import('@/lib/turso/registry');
+  const db = await findCondoDatabase(condoId);
+  if (!db) throw new Error('CONDO_NOT_FOUND');
+  const payload = Buffer.from(JSON.stringify({
+    userId: session.userId,
+    condoId: db.condoId,
+    exp: Math.floor(Date.now() / 1000) + SUPPORT_CONTEXT_SECONDS,
+  })).toString('base64url');
+  const jar = await cookies();
+  jar.set(SUPPORT_COOKIE_NAME, payload + '.' + signSupport(payload), {
+    httpOnly: true, secure: process.env.NODE_ENV === 'production',
+    sameSite: 'strict', path: '/', maxAge: SUPPORT_CONTEXT_SECONDS,
+  });
+  await recordSupportAudit(session.userId, db.condoId, 'support.start').catch(() => undefined);
+}
+
+export async function getSupportContext(): Promise<EfasSupportContext | null> {
+  const session = await getSession();
+  if (!session || session.role !== 'super-admin') return null;
+  const jar = await cookies();
+  const raw = jar.get(SUPPORT_COOKIE_NAME)?.value;
+  if (!raw) return null;
+  const dot = raw.lastIndexOf('.');
+  if (dot < 1) return null;
+  const payload = raw.slice(0, dot);
+  let expected: Buffer;
+  try { expected = Buffer.from(signSupport(payload)); } catch { return null; }
+  const actual = Buffer.from(raw.slice(dot + 1));
+  if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as EfasSupportContext;
+    if (parsed.userId !== session.userId || !parsed.condoId || !parsed.exp || parsed.exp <= Math.floor(Date.now() / 1000)) return null;
+    const { findCondoDatabase } = await import('@/lib/turso/registry');
+    const db = await findCondoDatabase(parsed.condoId);
+    if (!db) return null;
+    return parsed;
+  } catch { return null; }
+}
+
+export async function endSupportContext(): Promise<void> {
+  const session = await getSession();
+  if (!session || session.role !== 'super-admin') throw new Error('FORBIDDEN');
+  const context = await getSupportContext();
+  const jar = await cookies();
+  jar.set(SUPPORT_COOKIE_NAME, '', {
+    httpOnly: true, secure: process.env.NODE_ENV === 'production',
+    sameSite: 'strict', path: '/', maxAge: 0,
+  });
+  if (session?.role === 'super-admin' && context) {
+    await recordSupportAudit(session.userId, context.condoId, 'support.end').catch(() => undefined);
+  }
+}
+
+export async function recordSupportAudit(userId: string, condoId: string, action: string, collection?: string, documentId?: string): Promise<void> {
+  await ensureTursoRegistrySchema();
+  const { url, token } = getTursoRegistryConfig();
+  if (action === 'support.data.read') {
+    await tursoExecute(url, token,
+      `INSERT INTO support_audit_events(event_id,super_admin_user_id,condo_id,action,collection_name,document_id,created_at)
+       SELECT ?,?,?,?,?,?,CURRENT_TIMESTAMP
+       WHERE NOT EXISTS (
+         SELECT 1 FROM support_audit_events
+         WHERE super_admin_user_id=? AND condo_id=? AND action=?
+           AND COALESCE(collection_name,'')=COALESCE(?,'')
+           AND created_at >= datetime('now','-1 minute')
+       )`,
+      [randomBytes(16).toString('hex'), userId, condoId, action, collection ?? null, documentId ?? null, userId, condoId, action, collection ?? null]);
+    return;
+  }
+  await tursoExecute(url, token,
+    'INSERT INTO support_audit_events(event_id,super_admin_user_id,condo_id,action,collection_name,document_id,created_at) VALUES(?,?,?,?,?,?,CURRENT_TIMESTAMP)',
+    [randomBytes(16).toString('hex'), userId, condoId, action, collection ?? null, documentId ?? null]);
+}
+
 export async function findAuthUser(email: string) {
   await ensureTursoRegistrySchema();
   const { url, token } = getTursoRegistryConfig();

@@ -31,8 +31,8 @@ export async function tursoRequest(method:'GET'|'POST'|'DELETE',collection:strin
    throw error;
   }
   if(!who.condoId||!offlineQueueAllowed(collection,body,action,who))throw error;
-  if(method==='DELETE'){await enqueueOfflineOperation({condoId:who.condoId,userId:who.userId,entity:collection,action:'delete',payload:{id:body.id}});await cacheDelete(collection,body.id);return {ok:true,id:body.id,offline:true};}
-  if(method==='POST'){const id=body?.id;if(!id)throw error;await enqueueOfflineOperation({condoId:who.condoId,userId:who.userId,entity:collection,action:action,payload:{id,data:body.data,expectedVersion:body.expectedVersion}});await cachePut(collection,id,body.data,typeof body.expectedVersion==='number'?body.expectedVersion+1:undefined);return {ok:true,id,offline:true};}
+  if(method==='DELETE'){await enqueueOfflineOperation({condoId:who.condoId,userId:who.userId,entity:collection,action:'delete',payload:{id:body.id,expectedVersion:body.expectedVersion}});await cacheDelete(collection,body.id);return {ok:true,id:body.id,offline:true};}
+  if(method==='POST'){const id=body?.id;if(!id)throw error;const expectedVersion=typeof body.expectedVersion==='number'?body.expectedVersion:(action==='create'?0:undefined);if(typeof expectedVersion!=='number')throw error;await enqueueOfflineOperation({condoId:who.condoId,userId:who.userId,entity:collection,action:action,payload:{id,data:body.data,expectedVersion}});await cachePut(collection,id,body.data,typeof body.expectedVersion==='number'?body.expectedVersion+1:undefined);return {ok:true,id,offline:true};}
   throw error;
  }
 }

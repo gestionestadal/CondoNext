@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { ensureTenantSchema, findCondoDatabase } from '@/lib/turso/registry';
 import { tursoExecute, tursoBatch } from '@/lib/turso/http';
-import { getSession, type EfasSession } from '@/lib/turso/session';
+import { getSession, getSupportContext, recordSupportAudit, type EfasSession } from '@/lib/turso/session';
 import { blockIfDemoReadOnly } from '@/lib/edition-guard';
 
 export const runtime = 'nodejs';
@@ -64,7 +64,12 @@ async function context(request: Request, routeCollection: string) {
   const parts = collection.split('/');
   const pathCondo = parts[0] === 'condominios' ? parts[1] : null;
   const requested = url.searchParams.get('condoId') || pathCondo;
-  const condoId = session.role === 'super-admin' ? requested : session.condoId;
+  let condoId: string | null = session.condoId;
+  if (session.role === 'super-admin') {
+    const support = await getSupportContext();
+    condoId = support?.condoId ?? null;
+    if (!condoId || (requested && requested !== condoId)) throw new Error('FORBIDDEN');
+  }
   if (
     !condoId ||
     (session.role !== 'super-admin' && requested && requested !== session.condoId) ||
@@ -291,7 +296,13 @@ async function handleBatch(request: Request) {
         return NextResponse.json({ error: 'Operación no autorizada.' }, { status: 403 });
       }
 
-      let expected = typeof op.expectedVersion === 'number' && Number.isInteger(op.expectedVersion) ? op.expectedVersion : null;
+      if (typeof op.expectedVersion !== 'number' || !Number.isInteger(op.expectedVersion) || op.expectedVersion < 0) {
+        return NextResponse.json({ error: 'Cada operación debe incluir expectedVersion; usa 0 únicamente al crear un documento.' }, { status: 400 });
+      }
+      let expected: number = op.expectedVersion;
+      if (op.action === 'delete' && expected < 1) {
+        return NextResponse.json({ error: 'Para eliminar un documento debes indicar su versión actual.' }, { status: 400 });
+      }
       const data = op.data;
       if (ctx.session.role === 'owner') {
         if (!canOwnerWrite(op.collection, data, ctx.session.userId)) {
@@ -314,14 +325,18 @@ async function handleBatch(request: Request) {
               { status: 403 }
             );
           }
-          expected = Number(old.rows[0][1]);
+          if (expected !== Number(old.rows[0][1])) {
+            return NextResponse.json({ error: 'El documento cambió desde la última lectura. Recarga e inténtalo de nuevo.' }, { status: 409 });
+          }
         } else {
-          expected = 0;
+          if (expected !== 0) {
+            return NextResponse.json({ error: 'El documento ya no existe. Recarga e inténtalo de nuevo.' }, { status: 409 });
+          }
         }
       }
 
       if (op.action === 'delete') {
-        if (expected !== null) statements.push(versionGuard(op.collection, op.id, expected));
+        statements.push(versionGuard(op.collection, op.id, expected));
         statements.push({
           sql: 'DELETE FROM app_documents WHERE collection_name=? AND document_id=?',
           args: [op.collection, op.id],
@@ -332,9 +347,9 @@ async function handleBatch(request: Request) {
         return NextResponse.json({ error: 'Contenido documental inválido o demasiado grande.' }, { status: 400 });
       }
       const json = JSON.stringify(data);
-      if (expected === null) {
+      if (expected === 0) {
         statements.push({
-          sql: 'INSERT INTO app_documents(collection_name,document_id,document_json,version) VALUES(?,?,?,1) ON CONFLICT(collection_name,document_id) DO UPDATE SET document_json=excluded.document_json,version=app_documents.version+1,updated_at=CURRENT_TIMESTAMP',
+          sql: 'INSERT INTO app_documents(collection_name,document_id,document_json,version) VALUES(?,?,?,1)',
           args: [op.collection, op.id, json],
         });
       } else {
@@ -345,6 +360,11 @@ async function handleBatch(request: Request) {
       }
     }
     await tursoBatch(ctx.db.databaseUrl, ctx.db.databaseToken, statements);
+    if (ctx.session.role === 'super-admin') {
+      for (const op of body.operations) {
+        await recordSupportAudit(ctx.session.userId, ctx.condoId, 'support.data.' + op.action, op.collection, op.id).catch(() => undefined);
+      }
+    }
     return NextResponse.json({ ok: true, applied: body.operations.length });
   } catch (error) {
     return fail(error);
@@ -376,6 +396,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ coll
     }));
     if (ctx.session.role === 'owner') {
       documents = await filterDocumentsForOwner(ctx.db, ctx.session, ctx.collection, documents);
+    }
+    if (ctx.session.role === 'super-admin') {
+      await recordSupportAudit(ctx.session.userId, ctx.condoId, 'support.data.read', ctx.collection).catch(() => undefined);
     }
     return NextResponse.json({
       documents,
@@ -451,15 +474,20 @@ export async function POST(request: Request, { params }: { params: Promise<{ col
           { status: 409 }
         );
       }
+      if (ctx.session.role === 'super-admin') await recordSupportAudit(ctx.session.userId, ctx.condoId, 'support.data.update', ctx.collection, id).catch(() => undefined);
       return NextResponse.json({ ok: true, id, version: body.expectedVersion + 1 });
     }
     const saved = await tursoExecute(
       ctx.db.databaseUrl,
       ctx.db.databaseToken,
-      'INSERT INTO app_documents(collection_name,document_id,document_json,version) VALUES(?,?,?,1) ON CONFLICT(collection_name,document_id) DO UPDATE SET document_json=excluded.document_json,version=app_documents.version+1,updated_at=CURRENT_TIMESTAMP RETURNING version',
+      'INSERT INTO app_documents(collection_name,document_id,document_json,version) VALUES(?,?,?,1) ON CONFLICT(collection_name,document_id) DO NOTHING RETURNING version',
       [ctx.collection, id, json]
     );
-    return NextResponse.json({ ok: true, id, version: Number(saved.rows[0]?.[0] ?? 1) }, { status: 201 });
+    if (saved.rowsAffected !== 1) {
+      return NextResponse.json({ error: 'El documento ya existe. Recarga antes de modificarlo.' }, { status: 409 });
+    }
+    if (ctx.session.role === 'super-admin') await recordSupportAudit(ctx.session.userId, ctx.condoId, 'support.data.create', ctx.collection, id).catch(() => undefined);
+    return NextResponse.json({ ok: true, id, version: 1 }, { status: 201 });
   } catch (error) {
     return fail(error);
   }
@@ -482,12 +510,19 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
     if (typeof body.id !== 'string' || !body.id) {
       return NextResponse.json({ error: 'Falta el ID del documento.' }, { status: 400 });
     }
-    await tursoExecute(
+    if (!Number.isInteger(body.expectedVersion) || body.expectedVersion < 1) {
+      return NextResponse.json({ error: 'Falta expectedVersion para eliminar el documento de forma segura.' }, { status: 400 });
+    }
+    const deleted = await tursoExecute(
       ctx.db.databaseUrl,
       ctx.db.databaseToken,
-      'DELETE FROM app_documents WHERE collection_name=? AND document_id=?',
-      [ctx.collection, body.id]
+      'DELETE FROM app_documents WHERE collection_name=? AND document_id=? AND version=?',
+      [ctx.collection, body.id, body.expectedVersion]
     );
+    if (deleted.rowsAffected !== 1) {
+      return NextResponse.json({ error: 'El documento cambió o ya no existe. Recarga e inténtalo de nuevo.' }, { status: 409 });
+    }
+    if (ctx.session.role === 'super-admin') await recordSupportAudit(ctx.session.userId, ctx.condoId, 'support.data.delete', ctx.collection, body.id).catch(() => undefined);
     return NextResponse.json({ ok: true });
   } catch (error) {
     return fail(error);

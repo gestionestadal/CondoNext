@@ -77,6 +77,16 @@ export async function ensureTursoRegistrySchema(): Promise<void> {
           updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )`);
       await tursoExecute(url, token, `
+        CREATE TABLE IF NOT EXISTS support_audit_events (
+          event_id TEXT PRIMARY KEY,
+          super_admin_user_id TEXT NOT NULL,
+          condo_id TEXT NOT NULL,
+          action TEXT NOT NULL,
+          collection_name TEXT,
+          document_id TEXT,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )`);
+      await tursoExecute(url, token, `
         CREATE TABLE IF NOT EXISTS app_documents (
           collection_name TEXT NOT NULL,
           document_id TEXT NOT NULL,
