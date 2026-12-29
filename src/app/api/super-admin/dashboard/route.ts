@@ -3,11 +3,24 @@ import { NextResponse } from 'next/server';
 import { requireAdminSession } from '@/lib/turso/session';
 import { ensureTursoRegistrySchema, getTursoRegistryConfig } from '@/lib/turso/registry';
 import { tursoBatch, tursoExecute } from '@/lib/turso/http';
+import { blockIfDemoReadOnly } from '@/lib/edition-guard';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const jsonError = (message: string, status = 400) => NextResponse.json({ error: message }, { status });
+
+function sameOriginCheck(request: Request): void {
+  const origin = request.headers.get('origin');
+  const rawHost = request.headers.get('x-forwarded-host') || request.headers.get('host') || '';
+  const host = rawHost.split(',')[0].trim();
+  if (!origin || !host) throw new Error('FORBIDDEN');
+  try {
+    if (new URL(origin).host !== host) throw new Error('FORBIDDEN');
+  } catch {
+    throw new Error('FORBIDDEN');
+  }
+}
 
 export async function GET() {
   try {
@@ -45,7 +58,10 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const blocked = blockIfDemoReadOnly();
+  if (blocked) return blocked;
   try {
+    sameOriginCheck(request);
     const session = await requireAdminSession();
     if (session.role !== 'super-admin') return jsonError('Solo el superadministrador.', 403);
     const body = await request.json();
@@ -125,6 +141,6 @@ export async function POST(request: Request) {
     return jsonError('Acción no reconocida.');
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
-    return jsonError(message === 'UNAUTHORIZED' ? 'Debes iniciar sesión.' : 'No se pudo guardar la operación en el registro central.', message === 'UNAUTHORIZED' ? 401 : 500);
+    return jsonError(message === 'UNAUTHORIZED' ? 'Debes iniciar sesión.' : message === 'FORBIDDEN' ? 'Origen no autorizado.' : 'No se pudo guardar la operación en el registro central.', message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : 500);
   }
 }
