@@ -58,7 +58,7 @@ export async function GET() {
         condoCount = Number(condosRes.rows[0]?.[0] ?? 0);
       } catch (error) {
         const message = error instanceof Error ? error.message : 'UNKNOWN';
-        const httpMatch = message.match(/HTTP\\s+(\\d{3})/);
+        const httpMatch = message.match(/HTTP\s+(\d{3})/);
         errorCode = httpMatch ? `TURSO_HTTP_${httpMatch[1]}` : 'TURSO_CONNECTION_ERROR';
       }
     }
