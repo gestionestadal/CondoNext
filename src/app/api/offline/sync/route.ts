@@ -277,6 +277,9 @@ export async function POST(request: Request) {
           args: [op.idempotencyKey, String(op.id), JSON.stringify({ status: 'success' })],
         });
         await tursoBatch(db.databaseUrl, db.databaseToken, statements);
+        if (session.role === 'super-admin') {
+          await recordSupportAudit(session.userId, condoId, 'support.offline.' + op.action, op.entity, op.id);
+        }
         results.push({ id: op.id, status: 'success' });
       } catch {
         const replay = await tursoExecute(
