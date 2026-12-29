@@ -28,6 +28,8 @@ export async function GET() {
     if (session.role !== 'super-admin') return jsonError('Solo el superadministrador.', 403);
     await ensureTursoRegistrySchema();
     const { url, token } = getTursoRegistryConfig();
+    // Sincroniza el estado persistido de suscripciones vencidas antes de calcular métricas.
+    await tursoExecute(url, token, "UPDATE condo_subscriptions SET status='expired',updated_at=CURRENT_TIMESTAMP WHERE status='active' AND date(ends_at)<date('now')");
     const [condos, plans, subscriptions, payments, contacts, tickets, totals] = await Promise.all([
       tursoExecute(url, token, 'SELECT condo_id,display_name,status,created_at FROM condo_registry ORDER BY created_at DESC'),
       tursoExecute(url, token, 'SELECT plan_id,name,duration_months,price,currency,active FROM saas_plans ORDER BY duration_months'),
