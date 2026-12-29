@@ -101,8 +101,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, condoId, databaseName, adminEmail, registrationKey }, { status: 201 });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
-    const status = message === 'UNAUTHORIZED' ? 401 : 500;
-    return NextResponse.json({ error: status === 401 ? 'Debes iniciar sesión como superadministrador.' : 'No se pudo crear el condominio. Revisa la configuración de Turso.' }, { status });
+    const status = message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : 500;
+    return NextResponse.json({ error: status === 401 ? 'Debes iniciar sesión como superadministrador.' : status === 403 ? 'Origen no autorizado.' : 'No se pudo crear el condominio. Revisa la configuración de Turso.' }, { status });
   }
 }
 
@@ -124,6 +124,6 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ ok: true, condoId, status });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
-    return NextResponse.json({ error: message === 'UNAUTHORIZED' ? 'Debes iniciar sesión.' : 'No se pudo actualizar el estado.' }, { status: message === 'UNAUTHORIZED' ? 401 : 500 });
+    return NextResponse.json({ error: message === 'UNAUTHORIZED' ? 'Debes iniciar sesión.' : message === 'FORBIDDEN' ? 'Origen no autorizado.' : 'No se pudo actualizar el estado.' }, { status: message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : 500 });
   }
 }
