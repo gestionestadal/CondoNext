@@ -65,9 +65,7 @@ export default function SuperAdminCondosPage() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'No se pudo abrir el condominio.');
-      localStorage.setItem('activeCondoId', condoId);
-      localStorage.setItem('workingCondoId', condoId);
-      router.push('/' + condoId + '/admin/dashboard');
+      window.location.assign('/' + condoId + '/admin/dashboard');
     } catch (error: any) {
       toast({ variant: 'destructive', title: 'No se pudo iniciar soporte', description: error.message });
       setStartingSupport(null);
