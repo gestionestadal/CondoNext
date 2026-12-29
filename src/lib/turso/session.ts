@@ -138,7 +138,7 @@ export async function startSupportContext(condoId: string): Promise<void> {
     httpOnly: true, secure: process.env.NODE_ENV === 'production',
     sameSite: 'strict', path: '/', maxAge: SUPPORT_CONTEXT_SECONDS,
   });
-  await recordSupportAudit(session.userId, db.condoId, 'support.start');
+  await recordSupportAudit(session.userId, db.condoId, 'support.start').catch(() => undefined);
 }
 
 export async function getSupportContext(): Promise<EfasSupportContext | null> {
@@ -173,7 +173,7 @@ export async function endSupportContext(): Promise<void> {
     sameSite: 'strict', path: '/', maxAge: 0,
   });
   if (session?.role === 'super-admin' && context) {
-    await recordSupportAudit(session.userId, context.condoId, 'support.end');
+    await recordSupportAudit(session.userId, context.condoId, 'support.end').catch(() => undefined);
   }
 }
 
