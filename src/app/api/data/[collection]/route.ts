@@ -295,6 +295,9 @@ async function handleBatch(request: Request) {
         return NextResponse.json({ error: 'Cada operación debe incluir expectedVersion; usa 0 únicamente al crear un documento.' }, { status: 400 });
       }
       let expected: number = op.expectedVersion;
+      if (op.action === 'delete' && expected < 1) {
+        return NextResponse.json({ error: 'Para eliminar un documento debes indicar su versión actual.' }, { status: 400 });
+      }
       const data = op.data;
       if (ctx.session.role === 'owner') {
         if (!canOwnerWrite(op.collection, data, ctx.session.userId)) {
@@ -463,10 +466,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ col
     const saved = await tursoExecute(
       ctx.db.databaseUrl,
       ctx.db.databaseToken,
-      'INSERT INTO app_documents(collection_name,document_id,document_json,version) VALUES(?,?,?,1) ON CONFLICT(collection_name,document_id) DO UPDATE SET document_json=excluded.document_json,version=app_documents.version+1,updated_at=CURRENT_TIMESTAMP RETURNING version',
+      'INSERT INTO app_documents(collection_name,document_id,document_json,version) VALUES(?,?,?,1) ON CONFLICT(collection_name,document_id) DO NOTHING RETURNING version',
       [ctx.collection, id, json]
     );
-    return NextResponse.json({ ok: true, id, version: Number(saved.rows[0]?.[0] ?? 1) }, { status: 201 });
+    if (saved.rowsAffected !== 1) {
+      return NextResponse.json({ error: 'El documento ya existe. Recarga antes de modificarlo.' }, { status: 409 });
+    }
+    return NextResponse.json({ ok: true, id, version: 1 }, { status: 201 });
   } catch (error) {
     return fail(error);
   }
