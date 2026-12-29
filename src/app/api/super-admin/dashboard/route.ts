@@ -109,18 +109,63 @@ export async function POST(request: Request) {
       const plan = await tursoExecute(url, token, 'SELECT name,duration_months FROM saas_plans WHERE plan_id=? AND active=1 LIMIT 1',[planId]);
       if (!plan.rows.length) return jsonError('El plan no existe o está inactivo.');
       const months = Number(plan.rows[0][1]);
-      const start = new Date(paidAt+'T00:00:00.000Z');
-      const end = new Date(start);
+      const currentSubscription = await tursoExecute(url, token, "SELECT ends_at FROM condo_subscriptions WHERE condo_id=? AND status='active' ORDER BY ends_at DESC LIMIT 1", [condoId]);
+      const currentEnd = currentSubscription.rows[0]?.[0] ? String(currentSubscription.rows[0][0]).slice(0,10) : '';
+      const startAt = currentEnd && currentEnd > paidAt ? currentEnd : paidAt;
+      const end = new Date(startAt+'T00:00:00.000Z');
       end.setUTCMonth(end.getUTCMonth()+months);
-      const startAt = start.toISOString().slice(0,10);
       const endAt = end.toISOString().slice(0,10);
       const subscriptionId = randomUUID();
       const paymentId = randomUUID();
       await tursoBatch(url, token, [
-        { sql: 'INSERT INTO condo_subscriptions(subscription_id,condo_id,plan_id,status,starts_at,ends_at,amount,currency,notes) VALUES(?,?,?,\'active\',?,?,?,?,?)', args: [subscriptionId,condoId,planId,startAt,endAt,amount,currency,notes || null] },
+        { sql: "UPDATE condo_subscriptions SET status='expired',updated_at=CURRENT_TIMESTAMP WHERE condo_id=? AND status='active'", args: [condoId] },
+        { sql: "INSERT INTO condo_subscriptions(subscription_id,condo_id,plan_id,status,starts_at,ends_at,amount,currency,notes) VALUES(?,?,?,'active',?,?,?,?,?)", args: [subscriptionId,condoId,planId,startAt,endAt,amount,currency,notes || null] },
         { sql: 'INSERT INTO subscription_payments(payment_id,condo_id,subscription_id,amount,currency,method,reference,paid_at,confirmed_by,notes) VALUES(?,?,?,?,?,?,?,?,?,?)', args: [paymentId,condoId,subscriptionId,amount,currency,method,reference || null,paidAt,session.email,notes || null] }
       ]);
       return NextResponse.json({ ok: true, subscriptionId, paymentId, endsAt: endAt }, { status: 201 });
+    }
+
+    if (action === 'update-subscription') {
+      const subscriptionId = String(body.subscriptionId || '');
+      const status = String(body.status || '');
+      if (!subscriptionId || !['cancelled','expired'].includes(status)) return jsonError('Estado de suscripción inválido.');
+      const result = await tursoExecute(url, token, 'UPDATE condo_subscriptions SET status=?,updated_at=CURRENT_TIMESTAMP WHERE subscription_id=?', [status,subscriptionId]);
+      if (!result.rowsAffected) return jsonError('Suscripción no encontrada.',404);
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === 'update-contact') {
+      const contactId = String(body.contactId || '');
+      const stage = String(body.stage || '');
+      if (!contactId || !['lead','contacted','proposal','customer','lost'].includes(stage)) return jsonError('Etapa CRM inválida.');
+      const result = await tursoExecute(url, token, 'UPDATE crm_contacts SET stage=?,updated_at=CURRENT_TIMESTAMP WHERE contact_id=?', [stage,contactId]);
+      if (!result.rowsAffected) return jsonError('Contacto no encontrado.',404);
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === 'create-ticket') {
+      const condoId = String(body.condoId || '').trim();
+      const subject = String(body.subject || '').trim();
+      const description = String(body.description || '').trim();
+      const priority = String(body.priority || 'normal');
+      if (!subject || subject.length > 160 || !description || description.length > 4000) return jsonError('Asunto y descripción son obligatorios.');
+      if (!['low','normal','high','urgent'].includes(priority)) return jsonError('Prioridad inválida.');
+      if (condoId) {
+        const condo = await tursoExecute(url, token, 'SELECT condo_id FROM condo_registry WHERE condo_id=? LIMIT 1',[condoId]);
+        if (!condo.rows.length) return jsonError('Condominio no encontrado.');
+      }
+      const id = randomUUID();
+      await tursoExecute(url, token, 'INSERT INTO support_tickets(ticket_id,condo_id,subject,description,priority,status) VALUES(?,?,?,?,?,\'open\')', [id,condoId || null,subject,description,priority]);
+      return NextResponse.json({ ok: true, id }, { status: 201 });
+    }
+
+    if (action === 'update-ticket') {
+      const ticketId = String(body.ticketId || '');
+      const status = String(body.status || '');
+      if (!ticketId || !['open','in_progress','resolved','closed'].includes(status)) return jsonError('Estado de caso inválido.');
+      const result = await tursoExecute(url, token, 'UPDATE support_tickets SET status=?,updated_at=CURRENT_TIMESTAMP WHERE ticket_id=?', [status,ticketId]);
+      if (!result.rowsAffected) return jsonError('Caso no encontrado.',404);
+      return NextResponse.json({ ok: true });
     }
 
     if (action === 'create-contact') {
