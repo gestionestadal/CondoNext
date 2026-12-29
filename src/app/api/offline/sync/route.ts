@@ -74,6 +74,7 @@ async function writeStatements(ops: any[], session: any, condoId: string, db: an
       throw new Error('Cada operación offline debe incluir expectedVersion; usa 0 únicamente al crear un documento.');
     }
     let expected: number = op.expectedVersion;
+    if (op.action === 'delete' && expected < 1) throw new Error('Para eliminar un documento debes indicar su versión actual.');
     const data = op.data;
     if (session.role === 'admin' && !op.collection.startsWith('condominios/' + session.condoId + '/')) {
       throw new Error('Operación no autorizada.');
@@ -207,6 +208,7 @@ export async function POST(request: Request) {
             throw new Error('La operación offline debe incluir expectedVersion.');
           }
           let expected: number = payload.expectedVersion;
+          if (op.action === 'delete' && expected < 1) throw new Error('Para eliminar un documento debes indicar su versión actual.');
           if (session.role === 'admin' && !collection.startsWith('condominios/' + session.condoId + '/')) {
             throw new Error('Operación no autorizada.');
           }
