@@ -14,6 +14,7 @@ export default function SuperAdminCondosPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [startingSupport, setStartingSupport] = useState<string | null>(null);
   const router = useRouter();
   const { toast } = useToast();
 
@@ -53,10 +54,29 @@ export default function SuperAdminCondosPage() {
     }
   };
 
+  const enterSupport = async (condoId: string) => {
+    setStartingSupport(condoId);
+    try {
+      const response = await fetch('/api/super-admin/support/context', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ condoId }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'No se pudo abrir el condominio.');
+      router.push('/' + condoId + '/admin/dashboard');
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: 'No se pudo iniciar soporte', description: error.message });
+      setStartingSupport(null);
+    }
+  };
+
   const handleLogout = async () => {
     setLoggingOut(true);
     try {
       await signOutSession(sessionClient);
+      await fetch('/api/super-admin/support/context', { method: 'DELETE', credentials: 'same-origin' });
       localStorage.removeItem('support_condo_id');
       localStorage.removeItem('support_mode_id');
       localStorage.removeItem('activeCondoId');
@@ -144,14 +164,10 @@ export default function SuperAdminCondosPage() {
               </Button>
               {c.status === 'active' && (
                 <Button
-                  onClick={() => {
-                    localStorage.setItem('support_condo_id', c.id);
-                    localStorage.setItem('activeCondoId', c.id);
-                    localStorage.setItem('workingCondoId', c.id);
-                    router.push('/' + c.id + '/admin/dashboard');
-                  }}
+                  onClick={() => void enterSupport(c.id)}
+                  disabled={startingSupport === c.id}
                 >
-                  Gestionar <ArrowRight className="h-4 w-4 ml-2" />
+                  {startingSupport === c.id ? 'Abriendo…' : 'Gestionar'} <ArrowRight className="h-4 w-4 ml-2" />
                 </Button>
               )}
             </div>
