@@ -131,7 +131,11 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                         variant="outline"
                         onClick={async () => {
                             const response = await fetch('/api/super-admin/support/context', { method: 'DELETE', credentials: 'same-origin' });
-                            if (response.ok) router.replace('/super-admin/condominios');
+                            if (response.ok) {
+                                localStorage.removeItem('activeCondoId');
+                                localStorage.removeItem('workingCondoId');
+                                router.replace('/super-admin/condominios');
+                            }
                         }}
                     >
                         Volver al panel global
