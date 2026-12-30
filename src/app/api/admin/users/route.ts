@@ -250,7 +250,7 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ ok: true, userId });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
-    const status = message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : message === 'CONDO_LIFECYCLE_LOCKED' ? 409 : 500;
+    const status = message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : message === 'CONDO_LIFECYCLE_LOCKED' || message.includes('no está activa') ? 409 : 500;
     return NextResponse.json(
       {
         error:
