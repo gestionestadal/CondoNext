@@ -239,7 +239,7 @@ export async function migrateLegacyCondoDatabase(input: { condoId: string; displ
     // Se bloquean nuevas solicitudes antes de entrar aquí y se deja finalizar
     // cualquier escritura que ya estuviera en curso.
     await new Promise(resolve => setTimeout(resolve, 1500));
-    const scope = 'condominios/' + condoId + '/%';
+    const scopePrefix = 'condominios/' + condoId + '/';
     const digest = (rows: unknown[][]) => {
       const hash = createHash('sha256');
       for (const row of rows) hash.update(JSON.stringify(row) + String.fromCharCode(10));
@@ -250,8 +250,8 @@ export async function migrateLegacyCondoDatabase(input: { condoId: string; displ
     let offset = 0;
     while (true) {
       const page = await tursoExecute(sourceUrl, sourceToken,
-        "SELECT collection_name,document_id,document_json,created_at,updated_at,version FROM app_documents WHERE (collection_name='condominios' AND document_id=?) OR collection_name LIKE ? ORDER BY collection_name,document_id LIMIT 100 OFFSET ?",
-        [condoId, scope, offset]);
+        "SELECT collection_name,document_id,document_json,created_at,updated_at,version FROM app_documents WHERE (collection_name='condominios' AND document_id=?) OR substr(collection_name,1,length(?))=? ORDER BY collection_name,document_id LIMIT 100 OFFSET ?",
+        [condoId, scopePrefix, scopePrefix, offset]);
       sourceRows.push(...page.rows);
       if (page.rows.length < 100) break;
       offset += page.rows.length;
@@ -277,8 +277,8 @@ export async function migrateLegacyCondoDatabase(input: { condoId: string; displ
       let cursor = 0;
       while (true) {
         const page = await tursoExecute(databaseUrl, databaseToken,
-          "SELECT collection_name,document_id,document_json,created_at,updated_at,version FROM app_documents WHERE (collection_name='condominios' AND document_id=?) OR collection_name LIKE ? ORDER BY collection_name,document_id LIMIT 100 OFFSET ?",
-          [condoId, scope, cursor]);
+          "SELECT collection_name,document_id,document_json,created_at,updated_at,version FROM app_documents WHERE (collection_name='condominios' AND document_id=?) OR substr(collection_name,1,length(?))=? ORDER BY collection_name,document_id LIMIT 100 OFFSET ?",
+          [condoId, scopePrefix, scopePrefix, cursor]);
         rows.push(...page.rows);
         if (page.rows.length < 100) break;
         cursor += page.rows.length;
