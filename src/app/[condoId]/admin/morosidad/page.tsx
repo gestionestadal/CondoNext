@@ -33,6 +33,7 @@ function ageMonths(year?: number, month?: number) {
 export default function MorosidadPage() {
   const { activeCondoId } = useAuth();
   const [rows, setRows] = useState<Row[]>([]);
+  const [totalOwners, setTotalOwners] = useState(0);
   const [structure, setStructure] = useState<{type:string;hasTowers:boolean;towers:string[];buildings:string[]}>({
     type: 'streets-houses', hasTowers: false, towers: [], buildings: []
   });
@@ -57,6 +58,7 @@ export default function MorosidadPage() {
         const value = item.data() as Owner;
         if (value.role === 'propietario' || !value.role) owners.set(item.id, { ...value, id: item.id });
       });
+      setTotalOwners(owners.size);
       const settings = settingsSnapshot.exists() ? settingsSnapshot.data() : {};
       const nextStructure = {
         type: settings.propertyStructure?.type || 'streets-houses',
@@ -119,6 +121,8 @@ export default function MorosidadPage() {
   }), [rows, locationFilter, search]);
   const totalDebt = filtered.reduce((sum,row) => sum + row.amount, 0);
   const debtorCount = new Set(filtered.map(row => row.ownerId || row.key)).size;
+  const totalDebtors = new Set(rows.map(row => row.ownerId || row.key)).size;
+  const delinquencyRate = totalOwners > 0 ? (totalDebtors / totalOwners) * 100 : 0;
   const overdueProperties = filtered.length;
   const aging = [
     { label: 'Hasta 1 mes', amount: filtered.reduce((sum,r) => sum + r.aging.one, 0) },
@@ -161,7 +165,7 @@ export default function MorosidadPage() {
         <Card><CardContent className="flex items-center gap-4 p-5"><WalletCards className="h-8 w-8 text-destructive"/><div><p className="text-xs text-muted-foreground">Saldo pendiente</p><p className="text-2xl font-black">{money(totalDebt)}</p></div></CardContent></Card>
         <Card><CardContent className="flex items-center gap-4 p-5"><Users className="h-8 w-8 text-primary"/><div><p className="text-xs text-muted-foreground">Propietarios morosos</p><p className="text-2xl font-black">{debtorCount}</p></div></CardContent></Card>
         <Card><CardContent className="flex items-center gap-4 p-5"><Home className="h-8 w-8 text-primary"/><div><p className="text-xs text-muted-foreground">Inmuebles con deuda</p><p className="text-2xl font-black">{overdueProperties}</p></div></CardContent></Card>
-        <Card><CardContent className="flex items-center gap-4 p-5"><TrendingUp className="h-8 w-8 text-amber-500"/><div><p className="text-xs text-muted-foreground">Deuda promedio</p><p className="text-2xl font-black">{money(overdueProperties ? totalDebt / overdueProperties : 0)}</p></div></CardContent></Card>
+        <Card><CardContent className="flex items-center gap-4 p-5"><TrendingUp className="h-8 w-8 text-amber-500"/><div><p className="text-xs text-muted-foreground">Morosidad de propietarios</p><p className="text-2xl font-black">{delinquencyRate.toFixed(1)}%</p><p className="text-xs text-muted-foreground">{totalDebtors} de {totalOwners} propietarios</p></div></CardContent></Card>
       </div>
 
       <Card>
