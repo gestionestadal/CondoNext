@@ -201,8 +201,13 @@ export async function migrateLegacyCondoDatabase(input: { condoId: string; displ
     throw new Error('El condominio no utiliza el almacenamiento compartido heredado.');
   }
 
-  const sourceUrl = process.env.TURSO_DATABASE_URL?.trim() || registry.url;
-  const sourceToken = process.env.TURSO_AUTH_TOKEN?.trim() || registry.token;
+  const configuredSourceUrl = process.env.TURSO_DATABASE_URL?.trim() || '';
+  const configuredSourceToken = process.env.TURSO_AUTH_TOKEN?.trim() || '';
+  if (registry.dedicatedRegistry && (!configuredSourceUrl || !configuredSourceToken)) {
+    throw new Error('La migración de almacenamiento compartido requiere TURSO_DATABASE_URL y TURSO_AUTH_TOKEN además del registro dedicado.');
+  }
+  const sourceUrl = configuredSourceUrl || registry.url;
+  const sourceToken = configuredSourceToken || registry.token;
   if (!sourceUrl || !sourceToken) throw new Error('No se pudo resolver la base Turso compartida de origen.');
   await ensureTenantSchema({ databaseUrl: sourceUrl, databaseToken: sourceToken });
 
