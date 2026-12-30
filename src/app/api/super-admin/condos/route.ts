@@ -175,8 +175,12 @@ export async function DELETE(request: Request) {
     if (sharedUrl) {
       // En una base compartida se borran únicamente las rutas documentales de este condo.
       // Nunca se elimina físicamente la base común ni se toca el espacio de otros condominios.
+      const sharedUrl = process.env.TURSO_DATABASE_URL?.trim() || url;
+      const sharedToken = process.env.TURSO_AUTH_TOKEN?.trim() || token;
+      await tursoBatch(sharedUrl, sharedToken, [
+        { sql: "DELETE FROM app_documents WHERE (collection_name='condominios' AND document_id=?) OR collection_name LIKE ?", args: [condoId, 'condominios/' + condoId + '/%'] }
+      ]);
       await tursoBatch(url, token, [
-        { sql: "DELETE FROM app_documents WHERE (collection_name='condominios' AND document_id=?) OR collection_name LIKE ?", args: [condoId, 'condominios/' + condoId + '/%'] },
         { sql: 'INSERT INTO support_audit_events(event_id,super_admin_user_id,condo_id,action,collection_name,document_id) VALUES(?,?,?,?,?,?)', args: [randomUUID(), session.userId, condoId, 'saas.condo.delete.completed', 'condo_registry', condoId] },
         { sql: 'DELETE FROM auth_users WHERE condo_id=?', args: [condoId] },
         { sql: 'DELETE FROM condo_registry WHERE condo_id=?', args: [condoId] }
