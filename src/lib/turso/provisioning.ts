@@ -339,7 +339,19 @@ export async function migrateLegacyCondoDatabase(input: { condoId: string; displ
 
     return { databaseName: name, documents: sourceRows.length };
   } catch (error) {
-    await platformRequest('/databases/' + encodeURIComponent(name), { method: 'DELETE' }).catch(() => undefined);
+    // Nunca borrar el destino si el registro ya cambió a esa base.
+    let safeToDelete = false;
+    try {
+      const current = await tursoExecute(registry.url, registry.token,
+        'SELECT database_url FROM condo_registry WHERE condo_id=? LIMIT 1', [condoId]);
+      safeToDelete = !current.rows.length || current.rows[0][0] !== targetUrl;
+    } catch {
+      // Si no se puede verificar el registro, se conserva la base para evitar dejarlo apuntando a un recurso borrado.
+      safeToDelete = false;
+    }
+    if (safeToDelete) {
+      await platformRequest('/databases/' + encodeURIComponent(name), { method: 'DELETE' }).catch(() => undefined);
+    }
     throw error;
   }
 }
