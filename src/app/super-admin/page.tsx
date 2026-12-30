@@ -177,6 +177,26 @@ export default function SuperAdminPage() {
     } finally { setSaving(false); }
   };
 
+  const migrateCondo = async (condo: unknown[]) => {
+    const condoId = String(condo[0] || '');
+    const condoName = String(condo[1] || 'este condominio');
+    if (!condoId || !window.confirm('Se copiarán los documentos de ' + condoName + ' a una base Turso exclusiva. Se verificará la integridad antes de cambiar la conexión. La base compartida original no se modificará. ¿Continuar?')) return;
+    setSaving(true);
+    try {
+      const response = await fetch('/api/super-admin/condos/migrate', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ condoId }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudo migrar el condominio.');
+      toast({ title: 'Migración verificada', description: String(result.documents || 0) + ' documentos copiados a ' + String(result.databaseName || 'la base exclusiva') + '.' });
+      await load();
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: 'Migración no completada', description: error.message || 'La conexión original se conserva.' });
+    } finally { setSaving(false); }
+  };
+
   const enterSupport = async (condoId: string) => {
     setSaving(true);
     try {
@@ -250,7 +270,7 @@ export default function SuperAdminPage() {
             </div>
           </>}
 
-          {section === 'condos' && <Card className="border-white/10 bg-[#171d28] p-5"><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-lg font-bold">Gestión integral de condominios</h2><p className="mt-1 text-sm text-slate-400">Suspende, reactiva o entra al panel de cualquier comunidad desde este mismo centro de control.</p></div><Button onClick={() => router.push('/super-admin/condominios/nuevo')} disabled={saving}><Plus className="mr-2 h-4 w-4" />Registrar nuevo</Button></div>{(data?.condos || []).map(c => <div key={String(c[0])} className="flex flex-wrap items-center justify-between gap-3 border-t border-white/5 py-4"><div className="min-w-0"><p className="font-bold">{String(c[1])}</p><p className="break-all text-xs text-slate-500">{String(c[0])} · Alta: {date(c[3])}</p><p className="mt-1 text-[11px] font-semibold">{String(c[4]) === 'shared-registry' ? <span className="text-amber-300">Base compartida heredada · migración pendiente</span> : <span className="text-emerald-300">Base Turso independiente</span>}</p></div><div className="flex flex-wrap items-center gap-2"><span className={'mr-2 text-xs font-bold ' + (String(c[2]) === 'active' ? 'text-emerald-400' : 'text-red-400')}>{String(c[2]) === 'active' ? 'Activo' : String(c[2]) === 'suspended' ? 'Suspendido' : String(c[2])}</span><Button size="sm" variant="outline" disabled={saving} onClick={() => void toggleCondo(c)}>{String(c[2]) === 'active' ? 'Suspender' : 'Reactivar'}</Button>{String(c[2]) === 'active' && <Button size="sm" disabled={saving} onClick={() => void enterSupport(String(c[0]))}>Entrar a gestionar</Button>}<Button size="sm" variant="destructive" disabled={saving} onClick={() => void deleteCondo(c)}>Eliminar</Button></div></div>)}{!data?.condos?.length && <p className="py-6 text-sm text-slate-400">Todavía no hay condominios registrados.</p>}</Card>}
+          {section === 'condos' && <Card className="border-white/10 bg-[#171d28] p-5"><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-lg font-bold">Gestión integral de condominios</h2><p className="mt-1 text-sm text-slate-400">Suspende, reactiva o entra al panel de cualquier comunidad desde este mismo centro de control.</p></div><Button onClick={() => router.push('/super-admin/condominios/nuevo')} disabled={saving}><Plus className="mr-2 h-4 w-4" />Registrar nuevo</Button></div>{(data?.condos || []).map(c => <div key={String(c[0])} className="flex flex-wrap items-center justify-between gap-3 border-t border-white/5 py-4"><div className="min-w-0"><p className="font-bold">{String(c[1])}</p><p className="break-all text-xs text-slate-500">{String(c[0])} · Alta: {date(c[3])}</p><p className="mt-1 text-[11px] font-semibold">{String(c[4]) === 'shared-registry' ? <span className="text-amber-300">Base compartida heredada · migración pendiente</span> : <span className="text-emerald-300">Base Turso independiente</span>}</p></div><div className="flex flex-wrap items-center gap-2"><span className={'mr-2 text-xs font-bold ' + (String(c[2]) === 'active' ? 'text-emerald-400' : 'text-red-400')}>{String(c[2]) === 'active' ? 'Activo' : String(c[2]) === 'suspended' ? 'Suspendido' : String(c[2])}</span><Button size="sm" variant="outline" disabled={saving} onClick={() => void toggleCondo(c)}>{String(c[2]) === 'active' ? 'Suspender' : 'Reactivar'}</Button>{String(c[4]) === 'shared-registry' && <Button size="sm" variant="secondary" disabled={saving} onClick={() => void migrateCondo(c)}><RefreshCw className="mr-1 h-3 w-3"/>Migrar a base propia</Button>}{String(c[2]) === 'active' && <Button size="sm" disabled={saving} onClick={() => void enterSupport(String(c[0]))}>Entrar a gestionar</Button>}<Button size="sm" variant="destructive" disabled={saving} onClick={() => void deleteCondo(c)}>Eliminar</Button></div></div>)}{!data?.condos?.length && <p className="py-6 text-sm text-slate-400">Todavía no hay condominios registrados.</p>}</Card>}
 
           {section === 'plans' && <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
             <Card className="border-white/10 bg-[#171d28] p-5"><h2 className="mb-4 text-lg font-bold">Planes configurados</h2>{(data?.plans || []).map(p => <div key={String(p[0])} className="flex flex-wrap items-center justify-between gap-3 border-t border-white/5 py-4"><div><p className="font-bold">{String(p[1])}</p><p className="text-sm text-slate-400">{Number(p[2])} mes(es) · {money(p[3],String(p[4]))}</p></div><div className="flex items-center gap-3"><span className={'text-xs ' + (Number(p[5]) === 1 ? 'text-emerald-400' : 'text-slate-500')}>{Number(p[5]) === 1 ? 'Activo' : 'Inactivo'}</span><Button size="sm" variant="outline" onClick={() => void togglePlan(p)}>{Number(p[5]) === 1 ? 'Desactivar' : 'Activar'}</Button></div></div>)}{!data?.plans.length && <p className="text-sm text-slate-400">Aún no has creado planes.</p>}</Card>
