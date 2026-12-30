@@ -123,7 +123,7 @@ export async function POST(request: Request) {
       throw profileError;
     }
 
-    if (session.role === 'super-admin') await recordSupportAudit(session.userId, condoId, 'support.users.create', 'auth_users', userId).catch(() => undefined);
+    if (session.role === 'super-admin') await recordSupportAudit(session.userId, condoId, 'support.users.create', 'auth_users', userId);
     return NextResponse.json(
       { ok: true, userId, email, role: authRole, condoId, name },
       { status: 201 }
@@ -221,7 +221,7 @@ export async function DELETE(request: Request) {
         [userId, targetCondoId]
       );
     }
-    if (session.role === 'super-admin') await recordSupportAudit(session.userId, targetCondoId, 'support.users.delete', 'auth_users', userId).catch(() => undefined);
+    if (session.role === 'super-admin') await recordSupportAudit(session.userId, targetCondoId, 'support.users.delete', 'auth_users', userId);
     return NextResponse.json({ ok: true, userId });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
