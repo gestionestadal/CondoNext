@@ -184,7 +184,7 @@ export async function DELETE(request: Request) {
     if (confirmation !== 'ELIMINAR ' + condoId) return NextResponse.json({ error: 'La confirmación no coincide. Escribe ELIMINAR seguido del identificador del condominio.' }, { status: 400 });
 
     await ensureTursoRegistrySchema();
-    const { url, token } = getTursoRegistryConfig();
+    const { url, token, dedicatedRegistry } = getTursoRegistryConfig();
     const found = await tursoExecute(url, token,
       'SELECT display_name,database_url,database_token,status FROM condo_registry WHERE condo_id=? LIMIT 1', [condoId]);
     if (!found.rows.length) return NextResponse.json({ error: 'Condominio no encontrado.' }, { status: 404 });
@@ -197,6 +197,9 @@ export async function DELETE(request: Request) {
     }
     const sharedUrl = databaseUrl === SHARED_REGISTRY_MARKER;
     const sharedToken = databaseToken === SHARED_REGISTRY_MARKER;
+    if (sharedUrl && dedicatedRegistry && (!process.env.TURSO_DATABASE_URL?.trim() || !process.env.TURSO_AUTH_TOKEN?.trim())) {
+      return NextResponse.json({ error: 'No se configuró la base Turso compartida de origen; se protegieron los datos y no se eliminó el condominio.' }, { status: 409 });
+    }
     if (sharedUrl !== sharedToken) {
       return NextResponse.json({ error: 'El registro de almacenamiento está inconsistente; no se eliminó ningún dato.' }, { status: 409 });
     }
