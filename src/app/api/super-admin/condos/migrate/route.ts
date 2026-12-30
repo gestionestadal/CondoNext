@@ -5,6 +5,7 @@ import { ensureTursoRegistrySchema, getTursoRegistryConfig } from '@/lib/turso/r
 import { requireAdminSession } from '@/lib/turso/session';
 import { tursoExecute } from '@/lib/turso/http';
 import { blockIfDemoReadOnly } from '@/lib/edition-guard';
+import { acquireCondoLifecycleLock } from '@/lib/turso/tenant-write-lease';
 
 export const runtime = 'nodejs';
 
@@ -23,6 +24,7 @@ function sameOriginCheck(request: Request): void {
 export async function POST(request: Request) {
   const blocked = blockIfDemoReadOnly();
   if (blocked) return blocked;
+  let releaseLifecycleLock: (() => Promise<void>) | null = null;
   try {
     sameOriginCheck(request);
     const session = await requireAdminSession();
@@ -43,6 +45,7 @@ export async function POST(request: Request) {
     if (!['active', 'suspended'].includes(restoreStatus)) {
       return NextResponse.json({ error: 'El condominio tiene una operación en curso o un estado que requiere revisión.' }, { status: 409 });
     }
+    releaseLifecycleLock = await acquireCondoLifecycleLock(condoId);
 
     await tursoExecute(url, token,
       'INSERT INTO support_audit_events(event_id,super_admin_user_id,condo_id,action,collection_name,document_id) VALUES(?,?,?,?,?,?)',
@@ -70,5 +73,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       error: status === 401 ? 'Debes iniciar sesión.' : status === 403 ? 'Origen no autorizado.' : 'No se pudo migrar el condominio. La conexión original se conserva si la verificación no terminó correctamente.'
     }, { status });
+  } finally {
+    await releaseLifecycleLock?.().catch(() => undefined);
   }
 }
