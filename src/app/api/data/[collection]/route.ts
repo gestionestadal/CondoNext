@@ -89,7 +89,6 @@ async function context(request: Request, routeCollection: string) {
   }
   const db = await findCondoDatabase(condoId);
   if (!db) throw new Error('CONDO_NOT_FOUND');
-  await ensureTenantSchema(db);
   return { db, collection, session, condoId };
 }
 
@@ -279,6 +278,7 @@ async function handleBatch(request: Request) {
     }
     const ctx = await context(request, first.collection);
     releaseLease = await acquireCondoWriteLease(ctx.condoId);
+    await ensureTenantSchema(ctx.db);
     const statements: any[] = [];
 
     for (const op of body.operations) {
@@ -443,6 +443,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ col
     sameOriginCheck(request);
     const ctx = await context(request, route.collection);
     releaseLease = await acquireCondoWriteLease(ctx.condoId);
+    await ensureTenantSchema(ctx.db);
     const body = await request.json();
     const id = typeof body.id === 'string' && body.id.length <= 512 ? body.id : randomUUID();
     if (!body.data || typeof body.data !== 'object' || Array.isArray(body.data)) {
@@ -537,6 +538,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
     const route = await params;
     const ctx = await context(request, route.collection);
     releaseLease = await acquireCondoWriteLease(ctx.condoId);
+    await ensureTenantSchema(ctx.db);
     if (ctx.session.role === 'owner') {
       return NextResponse.json(
         { error: 'Los propietarios no pueden eliminar documentos mediante esta operación.' },
