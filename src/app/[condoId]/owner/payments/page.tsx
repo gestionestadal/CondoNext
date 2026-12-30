@@ -639,7 +639,7 @@ function ReportPaymentComponent() {
                                                                 <p className="font-black text-primary uppercase text-xs italic">{row.owner.name}</p>
                                                                 {row.selectedProperty && (
                                                                     <p className="text-[9px] font-bold text-slate-500 uppercase mt-1">
-                                                                        {row.selectedProperty.street} - {row.selectedProperty.house}
+                                                                        {propertyLabel(row.selectedProperty)}
                                                                     </p>
                                                                 )}
                                                             </div>
