@@ -280,6 +280,22 @@ export async function migrateLegacyCondoDatabase(input: { condoId: string; displ
       throw new Error('La verificación de integridad no coincide; el condominio permanece conectado a su base original.');
     }
 
+    // Segunda lectura de origen: detecta cualquier escritura que ya estuviera en vuelo
+    // cuando se pausó el tenant. Si cambió, se cancela y se conserva la conexión anterior.
+    const finalSourceRows: unknown[][] = [];
+    offset = 0;
+    while (true) {
+      const page = await tursoExecute(sourceUrl, sourceToken,
+        "SELECT collection_name,document_id,document_json,created_at,updated_at,version FROM app_documents WHERE (collection_name='condominios' AND document_id=?) OR collection_name LIKE ? ORDER BY collection_name,document_id LIMIT 100 OFFSET ?",
+        [condoId, scope, offset]);
+      finalSourceRows.push(...page.rows);
+      if (page.rows.length < 100) break;
+      offset += page.rows.length;
+    }
+    if (finalSourceRows.length !== sourceRows.length || digest(finalSourceRows) !== digest(sourceRows)) {
+      throw new Error('Se detectaron cambios concurrentes en la base original; se canceló la migración para proteger los datos.');
+    }
+
     const switched = await tursoExecute(registry.url, registry.token,
       "UPDATE condo_registry SET database_url=?,database_token=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE condo_id=? AND status='provisioning' AND database_url='shared-registry' AND database_token='shared-registry'",
       [targetUrl, encryptDatabaseToken(targetToken), input.restoreStatus, condoId]);
