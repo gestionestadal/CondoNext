@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { isProvisioningConfigured, provisionCondoDatabase } from '@/lib/turso/provisioning';
+import { deleteCondoDatabase, provisionCondoDatabase } from '@/lib/turso/provisioning';
 import { requireAdminSession, hashPassword } from '@/lib/turso/session';
 import { ensureTenantSchema, ensureTursoRegistrySchema, findCondoDatabase, getTursoRegistryConfig, SHARED_REGISTRY_MARKER } from '@/lib/turso/registry';
 import { tursoExecute } from '@/lib/turso/http';
@@ -55,19 +55,10 @@ export async function POST(request: Request) {
     if (exists.rows.length) return NextResponse.json({ error: 'Ese correo ya pertenece a una cuenta.' }, { status: 409 });
 
     const condoId = 'condo-' + randomUUID();
-    let databaseName = SHARED_REGISTRY_MARKER;
-    if (isProvisioningConfigured()) {
-      const provisioned = await provisionCondoDatabase({ condoId, displayName });
-      databaseName = provisioned.databaseName;
-    } else {
-      await tursoExecute(
-        config.url,
-        config.token,
-        `INSERT INTO condo_registry (condo_id, display_name, database_url, database_token, status)
-         VALUES (?, ?, ?, ?, 'active')`,
-        [condoId, displayName, SHARED_REGISTRY_MARKER, SHARED_REGISTRY_MARKER]
-      );
-    }
+    // CondoNEXO exige una base Turso exclusiva para cada comunidad.
+    // Si falta la configuración de aprovisionamiento, se falla sin crear un tenant compartido.
+    const provisioned = await provisionCondoDatabase({ condoId, displayName });
+    const databaseName = provisioned.databaseName;
 
     const userId = randomUUID();
     const passwordHash = await hashPassword(adminPassword);
@@ -125,5 +116,53 @@ export async function PATCH(request: Request) {
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
     return NextResponse.json({ error: message === 'UNAUTHORIZED' ? 'Debes iniciar sesión.' : message === 'FORBIDDEN' ? 'Origen no autorizado.' : 'No se pudo actualizar el estado.' }, { status: message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : 500 });
+  }
+}
+
+
+export async function DELETE(request: Request) {
+  const blocked = blockIfDemoReadOnly();
+  if (blocked) return blocked;
+  try {
+    sameOriginCheck(request);
+    const session = await requireAdminSession();
+    if (session.role !== 'super-admin') return NextResponse.json({ error: 'Solo el superadministrador puede eliminar condominios.' }, { status: 403 });
+    const body = await request.json().catch(() => ({}));
+    const condoId = typeof body.condoId === 'string' ? body.condoId.trim() : '';
+    const confirmation = typeof body.confirmation === 'string' ? body.confirmation : '';
+    if (!condoId || condoId.length > 128) return NextResponse.json({ error: 'Condominio inválido.' }, { status: 400 });
+    if (confirmation !== 'ELIMINAR ' + condoId) return NextResponse.json({ error: 'La confirmación no coincide. Escribe ELIMINAR seguido del identificador del condominio.' }, { status: 400 });
+
+    await ensureTursoRegistrySchema();
+    const { url, token } = getTursoRegistryConfig();
+    const found = await tursoExecute(url, token,
+      'SELECT display_name,database_url,database_token,status FROM condo_registry WHERE condo_id=? LIMIT 1', [condoId]);
+    if (!found.rows.length) return NextResponse.json({ error: 'Condominio no encontrado.' }, { status: 404 });
+    const [displayName, databaseUrl, databaseToken] = found.rows[0];
+    if (typeof databaseUrl !== 'string' || typeof databaseToken !== 'string') {
+      return NextResponse.json({ error: 'El registro de base de datos está incompleto; no se eliminó nada.' }, { status: 409 });
+    }
+    if (databaseUrl === SHARED_REGISTRY_MARKER || databaseToken === SHARED_REGISTRY_MARKER) {
+      return NextResponse.json({ error: 'Este condominio utiliza una base compartida heredada. No se permite eliminarla automáticamente para evitar borrar datos de otras comunidades.' }, { status: 409 });
+    }
+
+    // Se conserva evidencia de la operación en el registro central antes de tocar la base tenant.
+    await tursoExecute(url, token,
+      'INSERT INTO support_audit_events(event_id,super_admin_user_id,condo_id,action,collection_name,document_id) VALUES(?,?,?,?,?,?)',
+      [randomUUID(), session.userId, condoId, 'saas.condo.delete.requested', 'condo_registry', condoId]);
+
+    // La API de Turso elimina solo el recurso dedicado validado por el aprovisionador.
+    await deleteCondoDatabase(databaseUrl);
+
+    // Si esta limpieza falla, la petición puede repetirse: la eliminación física es idempotente.
+    await tursoBatch(url, token, [
+      { sql: 'DELETE FROM auth_users WHERE condo_id=?', args: [condoId] },
+      { sql: 'DELETE FROM condo_registry WHERE condo_id=?', args: [condoId] }
+    ]);
+    return NextResponse.json({ ok: true, condoId, displayName: String(displayName || '') });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    const status = message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : 500;
+    return NextResponse.json({ error: status === 401 ? 'Debes iniciar sesión.' : status === 403 ? 'Origen no autorizado.' : 'No se pudo completar la eliminación segura del condominio.' }, { status });
   }
 }
