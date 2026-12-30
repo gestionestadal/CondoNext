@@ -34,17 +34,34 @@ export async function POST(request: Request) {
     await ensureTursoRegistrySchema();
     const { url, token } = getTursoRegistryConfig();
     const found = await tursoExecute(url, token,
-      'SELECT display_name,database_url,database_token FROM condo_registry WHERE condo_id=? LIMIT 1', [condoId]);
+      'SELECT display_name,database_url,database_token,status FROM condo_registry WHERE condo_id=? LIMIT 1', [condoId]);
     if (!found.rows.length) return NextResponse.json({ error: 'Condominio no encontrado.' }, { status: 404 });
     if (found.rows[0][1] !== 'shared-registry' || found.rows[0][2] !== 'shared-registry') {
       return NextResponse.json({ error: 'Este condominio ya utiliza una base independiente o tiene un registro inconsistente.' }, { status: 409 });
+    }
+    const restoreStatus = String(found.rows[0][3]) as 'active' | 'suspended';
+    if (!['active', 'suspended'].includes(restoreStatus)) {
+      return NextResponse.json({ error: 'El condominio tiene una operación en curso o un estado que requiere revisión.' }, { status: 409 });
     }
 
     await tursoExecute(url, token,
       'INSERT INTO support_audit_events(event_id,super_admin_user_id,condo_id,action,collection_name,document_id) VALUES(?,?,?,?,?,?)',
       [randomUUID(), session.userId, condoId, 'saas.condo.migration.requested', 'condo_registry', condoId]);
 
-    const result = await migrateLegacyCondoDatabase({ condoId, displayName: String(found.rows[0][0] || 'Condominio') });
+    const freeze = await tursoExecute(url, token,
+      "UPDATE condo_registry SET status='provisioning',updated_at=CURRENT_TIMESTAMP WHERE condo_id=? AND status=? AND database_url='shared-registry' AND database_token='shared-registry'",
+      [condoId, restoreStatus]);
+    if (!freeze.rowsAffected) return NextResponse.json({ error: 'No se pudo pausar el acceso para iniciar la migración.' }, { status: 409 });
+
+    let result: { databaseName: string; documents: number };
+    try {
+      result = await migrateLegacyCondoDatabase({ condoId, displayName: String(found.rows[0][0] || 'Condominio'), restoreStatus });
+    } catch (error) {
+      await tursoExecute(url, token,
+        "UPDATE condo_registry SET status=?,updated_at=CURRENT_TIMESTAMP WHERE condo_id=? AND status='provisioning' AND database_url='shared-registry'",
+        [restoreStatus, condoId]).catch(() => undefined);
+      throw error;
+    }
 
     await tursoExecute(url, token,
       'INSERT INTO support_audit_events(event_id,super_admin_user_id,condo_id,action,collection_name,document_id) VALUES(?,?,?,?,?,?)',
