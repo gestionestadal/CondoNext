@@ -141,7 +141,7 @@ export function isProvisioningConfigured(): boolean {
  * No acepta marcadores de bases compartidas ni hostnames externos a Turso.
  * Es idempotente: un 404 significa que la base ya no existe.
  */
-export async function deleteCondoDatabase(databaseUrl: string): Promise<void> {
+export async function deleteCondoDatabase(databaseUrl: string, condoId: string): Promise<void> {
   const value = databaseUrl.trim();
   if (!value || value.startsWith('shared-') || !/^libsql:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.turso\.io$/i.test(value)) {
     throw new Error('La base del condominio no es una base Turso independiente; se protege contra eliminación compartida.');
@@ -149,8 +149,9 @@ export async function deleteCondoDatabase(databaseUrl: string): Promise<void> {
   const hostname = value.replace(/^libsql:\/\//i, '');
   const match = hostname.match(/^(condo-.+-[a-f0-9]{12})(?:-[a-z0-9-]+)?\.turso\.io$/i);
   const name = match?.[1] || '';
-  if (!/^condo-[a-z0-9-]{8,64}$/i.test(name)) {
-    throw new Error('El nombre de la base no cumple el patrón de aprovisionamiento de CondoNEXO.');
+  const expectedSuffix = createHash('sha256').update(condoId).digest('hex').slice(0, 12);
+  if (!/^condo-[a-z0-9-]{8,64}$/i.test(name) || !name.endsWith('-' + expectedSuffix)) {
+    throw new Error('La base no coincide con el identificador del condominio; se canceló la eliminación.');
   }
   const token = requiredEnv('TURSO_API_TOKEN');
   const org = requiredEnv('TURSO_ORG');
