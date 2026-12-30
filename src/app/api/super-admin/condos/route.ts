@@ -58,8 +58,8 @@ export async function POST(request: Request) {
     const condoId = 'condo-' + randomUUID();
     // CondoNEXO exige una base Turso exclusiva para cada comunidad.
     // Si falta la configuración de aprovisionamiento, se falla sin crear un tenant compartido.
-    const provisioned = await provisionCondoDatabase({ condoId, displayName });
     provisionedCondoId = condoId;
+    const provisioned = await provisionCondoDatabase({ condoId, displayName });
     const databaseName = provisioned.databaseName;
 
     const userId = randomUUID();
