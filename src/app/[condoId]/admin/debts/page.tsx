@@ -23,7 +23,6 @@ import { useAuth } from '@/hooks/use-auth';
 import { useAuthorization } from '@/hooks/use-authorization';
 
 type Property = { street?: string; house?: string; tower?: string; building?: string; apartment?: string; };\ntype Owner = { id: string; name: string; balance: number; pendingDebtUSD: number; properties?: Property[]; role?: string; };
-type Property = { street: string; house: string; };
 type Debt = { id:string; ownerId: string; property: Property; year: number; month: number; amountUSD: number; description: string; status: 'pending' | 'paid' | 'vencida'; paidAmountUSD?: number; paymentDate?: Timestamp; paymentId?: string; };
 
 const months = [
