@@ -6,6 +6,7 @@ import { ensureTenantSchema, ensureTursoRegistrySchema, findCondoDatabase, getTu
 import { tursoBatch, tursoExecute } from '@/lib/turso/http';
 import { BCV_RATE_URL, fetchBcvRatesLast60Days } from '@/lib/bcv-sync';
 import { blockIfDemoReadOnly } from '@/lib/edition-guard';
+import { acquireCondoLifecycleLock } from '@/lib/turso/tenant-write-lease';
 export const runtime = 'nodejs';
 
 function sameOriginCheck(request: Request): void {
@@ -168,6 +169,7 @@ export async function DELETE(request: Request) {
   let frozenPreviousStatus: string | null = null;
   let destructiveStepStarted = false;
   let deletionActorId: string | null = null;
+  let releaseLifecycleLock: (() => Promise<void>) | null = null;
   try {
     sameOriginCheck(request);
     const session = await requireAdminSession();
@@ -196,6 +198,7 @@ export async function DELETE(request: Request) {
     if (sharedUrl !== sharedToken) {
       return NextResponse.json({ error: 'El registro de almacenamiento está inconsistente; no se eliminó ningún dato.' }, { status: 409 });
     }
+    releaseLifecycleLock = await acquireCondoLifecycleLock(condoId);
 
     // Congelar el tenant mediante transición condicional antes de eliminarlo.
     // Esto bloquea nuevas resoluciones de conexión y evita competir con migraciones.
@@ -263,5 +266,7 @@ export async function DELETE(request: Request) {
     const message = error instanceof Error ? error.message : '';
     const status = message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : 500;
     return NextResponse.json({ error: status === 401 ? 'Debes iniciar sesión.' : status === 403 ? 'Origen no autorizado.' : 'No se pudo completar la eliminación segura del condominio. El estado se conserva bloqueado si no fue posible verificar la recuperación.' }, { status });
+  } finally {
+    await releaseLifecycleLock?.().catch(() => undefined);
   }
 }
