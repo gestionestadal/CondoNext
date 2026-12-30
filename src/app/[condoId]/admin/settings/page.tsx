@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { db } from '@/lib/turso/connection';
-import { doc, getDoc, setDoc, subscribe, updateDoc, arrayUnion, arrayRemove } from '@/lib/turso/document-store';
+import { collection, doc, getDoc, getDocs, setDoc, subscribe, updateDoc, arrayUnion, arrayRemove } from '@/lib/turso/document-store';
 import { Loader2, Save, Upload, DollarSign, KeyRound, PlusCircle, Building2, MoreHorizontal, Edit, Trash2, Landmark, Smartphone, Copy, Check, RefreshCw } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -84,6 +84,7 @@ export default function SettingsPage() {
   const [bcvLastSyncAt, setBcvLastSyncAt] = useState<string | null>(null);
   const [newRate, setNewRate] = useState({ date: format(new Date(), 'yyyy-MM-dd'), rate: '' });
   const [newAuthKey, setNewAuthKey] = useState('');
+  const [hasExistingProperties, setHasExistingProperties] = useState(false);
 
   // Estados para gestión de cuentas bancarias
   const [isBankDialogOpen, setIsBankDialogOpen] = useState(false);
@@ -117,6 +118,10 @@ export default function SettingsPage() {
     }
   
     setLoading(true);
+    const ownersCollection = workingCondoId === 'condo_01' ? 'owners' : 'propietarios';
+    getDocs(collection(db, 'condominios', workingCondoId, ownersCollection)).then(snapshot => {
+      setHasExistingProperties(snapshot.docs.some(item => Array.isArray(item.data().properties) && item.data().properties.length > 0));
+    }).catch(() => setHasExistingProperties(false));
     const docRef = doc(db, 'condominios', workingCondoId, 'config', 'mainSettings');
   
     const unsubscribe = subscribe(docRef, async (snapshot) => {
@@ -617,7 +622,7 @@ export default function SettingsPage() {
             <CardContent className="p-8 space-y-6">
               <div className="space-y-2">
                 <Label className="text-xs font-black uppercase">Tipo de condominio</Label>
-                <select className="h-12 w-full rounded-xl border border-border bg-input px-4 font-bold" value={settings.propertyStructure?.type || 'streets-houses'} onChange={e => setSettings({ ...settings, propertyStructure: { ...defaultSettings.propertyStructure, ...settings.propertyStructure, type: e.target.value as PropertyStructure['type'] } })}>
+                <select disabled={hasExistingProperties} className="h-12 w-full rounded-xl border border-border bg-input px-4 font-bold disabled:opacity-60" value={settings.propertyStructure?.type || 'streets-houses'} onChange={e => setSettings({ ...settings, propertyStructure: { ...defaultSettings.propertyStructure, ...settings.propertyStructure, type: e.target.value as PropertyStructure['type'] } })}>
                   <option value="streets-houses">Calles y casas</option>
                   <option value="buildings-apartments">Edificios y apartamentos</option>
                 </select>
@@ -636,7 +641,7 @@ export default function SettingsPage() {
                   <p className="text-xs text-muted-foreground">Escribe un nombre por línea. Cantidad configurada: {(settings.propertyStructure.hasTowers ? settings.propertyStructure.towers : settings.propertyStructure.buildings).length}. Puedes usar letras, números o nombres personalizados.</p>
                 </div>
               </>}
-              <div className="rounded-xl bg-muted/40 p-4 text-xs text-muted-foreground">Los registros existentes de calles y casas no se convierten ni se modifican al cambiar esta configuración. La adaptación de formularios y listados debe completarse antes de usar una estructura nueva.</div>
+              <div className="rounded-xl bg-muted/40 p-4 text-xs text-muted-foreground">{hasExistingProperties ? 'Este condominio ya tiene inmuebles registrados. El tipo de estructura queda protegido para evitar que sus direcciones actuales queden sin correspondencia. La conversión de inmuebles existentes requiere un proceso controlado.' : 'Puedes elegir la estructura antes de registrar inmuebles. Los nuevos propietarios, deudas y reportes utilizarán esta modalidad.'}</div>
             </CardContent>
             <CardFooter className="p-8 bg-secondary/20 flex justify-end">
               <Button className="rounded-full px-10 h-12 font-black" onClick={() => handleSave('structure', { propertyStructure: settings.propertyStructure })} disabled={saving['structure']}>
