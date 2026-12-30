@@ -167,10 +167,12 @@ export async function DELETE(request: Request) {
   let frozenCondoId: string | null = null;
   let frozenPreviousStatus: string | null = null;
   let destructiveStepStarted = false;
+  let deletionActorId: string | null = null;
   try {
     sameOriginCheck(request);
     const session = await requireAdminSession();
     if (session.role !== 'super-admin') return NextResponse.json({ error: 'Solo el superadministrador puede eliminar condominios.' }, { status: 403 });
+    deletionActorId = session.userId;
     const body = await request.json().catch(() => ({}));
     const condoId = typeof body.condoId === 'string' ? body.condoId.trim() : '';
     const confirmation = typeof body.confirmation === 'string' ? body.confirmation : '';
@@ -255,7 +257,7 @@ export async function DELETE(request: Request) {
         }
         await tursoExecute(url, token,
           'INSERT INTO support_audit_events(event_id,super_admin_user_id,condo_id,action,collection_name,document_id) VALUES(?,?,?,?,?,?)',
-          [randomUUID(), session.userId, frozenCondoId, destructiveStepStarted ? 'saas.condo.delete.failed' : 'saas.condo.delete.cancelled', 'condo_registry', frozenCondoId]);
+          [randomUUID(), deletionActorId || 'unknown', frozenCondoId, destructiveStepStarted ? 'saas.condo.delete.failed' : 'saas.condo.delete.cancelled', 'condo_registry', frozenCondoId]);
       } catch { /* el registro permanece congelado si no puede verificarse la recuperación */ }
     }
     const message = error instanceof Error ? error.message : '';
