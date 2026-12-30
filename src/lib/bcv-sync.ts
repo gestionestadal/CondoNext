@@ -1,6 +1,7 @@
 import 'server-only';
 import { ensureTenantSchema, ensureTursoRegistrySchema, findCondoDatabase, getTursoRegistryConfig } from '@/lib/turso/registry';
 import { tursoExecute } from '@/lib/turso/http';
+import { acquireCondoWriteLease } from '@/lib/turso/tenant-write-lease';
 
 export const BCV_RATE_URL = 'https://bcv.today/api/v1/rate.json';
 export const BCV_HISTORY_URL = 'https://bcv.today/api/v1/history.json';
@@ -225,6 +226,8 @@ export async function syncCondoExchangeRates(
   if (!db) {
     throw new Error('CONDO_NOT_FOUND');
   }
+  const releaseLease = await acquireCondoWriteLease(condoId);
+  try {
   await ensureTenantSchema(db);
 
   const settingsRes = await tursoExecute(
@@ -328,6 +331,9 @@ export async function syncCondoExchangeRates(
     lastSyncAt: nowIso,
     source: BCV_RATE_URL,
   };
+  } finally {
+    await releaseLease().catch(() => undefined);
+  }
 }
 
 export async function syncAllCondosExchangeRates(force = true): Promise<{
