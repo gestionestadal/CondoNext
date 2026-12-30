@@ -161,23 +161,34 @@ export async function DELETE(request: Request) {
     if (typeof databaseUrl !== 'string' || typeof databaseToken !== 'string') {
       return NextResponse.json({ error: 'El registro de base de datos está incompleto; no se eliminó nada.' }, { status: 409 });
     }
-    if (databaseUrl === SHARED_REGISTRY_MARKER || databaseToken === SHARED_REGISTRY_MARKER) {
-      return NextResponse.json({ error: 'Este condominio utiliza una base compartida heredada. No se permite eliminarla automáticamente para evitar borrar datos de otras comunidades.' }, { status: 409 });
+    const sharedUrl = databaseUrl === SHARED_REGISTRY_MARKER;
+    const sharedToken = databaseToken === SHARED_REGISTRY_MARKER;
+    if (sharedUrl !== sharedToken) {
+      return NextResponse.json({ error: 'El registro de almacenamiento está inconsistente; no se eliminó ningún dato.' }, { status: 409 });
     }
 
-    // Se conserva evidencia de la operación en el registro central antes de tocar la base tenant.
+    // Se conserva evidencia de la operación en el registro central antes de tocar los datos.
     await tursoExecute(url, token,
       'INSERT INTO support_audit_events(event_id,super_admin_user_id,condo_id,action,collection_name,document_id) VALUES(?,?,?,?,?,?)',
       [randomUUID(), session.userId, condoId, 'saas.condo.delete.requested', 'condo_registry', condoId]);
 
-    // La API de Turso elimina solo el recurso dedicado validado por el aprovisionador.
-    await deleteCondoDatabase(databaseUrl, condoId);
-
-    // Si esta limpieza falla, la petición puede repetirse: la eliminación física es idempotente.
-    await tursoBatch(url, token, [
-      { sql: 'DELETE FROM auth_users WHERE condo_id=?', args: [condoId] },
-      { sql: 'DELETE FROM condo_registry WHERE condo_id=?', args: [condoId] }
-    ]);
+    if (sharedUrl) {
+      // En una base compartida se borran únicamente las rutas documentales de este condo.
+      // Nunca se elimina físicamente la base común ni se toca el espacio de otros condominios.
+      await tursoBatch(url, token, [
+        { sql: "DELETE FROM app_documents WHERE (collection_name='condominios' AND document_id=?) OR collection_name LIKE ?", args: [condoId, 'condominios/' + condoId + '/%'] },
+        { sql: 'DELETE FROM auth_users WHERE condo_id=?', args: [condoId] },
+        { sql: 'DELETE FROM condo_registry WHERE condo_id=?', args: [condoId] }
+      ]);
+    } else {
+      // La API de Turso elimina solo el recurso dedicado validado por el aprovisionador.
+      await deleteCondoDatabase(databaseUrl, condoId);
+      // Si esta limpieza falla, la petición puede repetirse: la eliminación física es idempotente.
+      await tursoBatch(url, token, [
+        { sql: 'DELETE FROM auth_users WHERE condo_id=?', args: [condoId] },
+        { sql: 'DELETE FROM condo_registry WHERE condo_id=?', args: [condoId] }
+      ]);
+    }
     return NextResponse.json({ ok: true, condoId, displayName: String(displayName || '') });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
