@@ -134,3 +134,34 @@ export function isProvisioningConfigured(): boolean {
   ];
   return keys.every(name => Boolean(process.env[name]?.trim()));
 }
+
+
+/**
+ * Elimina exclusivamente una base dedicada creada para un condominio.
+ * No acepta marcadores de bases compartidas ni hostnames externos a Turso.
+ * Es idempotente: un 404 significa que la base ya no existe.
+ */
+export async function deleteCondoDatabase(databaseUrl: string): Promise<void> {
+  const value = databaseUrl.trim();
+  if (!value || value.startsWith('shared-') || !/^libsql:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.turso\.io$/i.test(value)) {
+    throw new Error('La base del condominio no es una base Turso independiente; se protege contra eliminación compartida.');
+  }
+  const hostname = value.replace(/^libsql:\/\//i, '');
+  const name = hostname.split('.')[0];
+  if (!/^condo-[a-z0-9-]{8,64}$/i.test(name)) {
+    throw new Error('El nombre de la base no cumple el patrón de aprovisionamiento de CondoNEXO.');
+  }
+  const token = requiredEnv('TURSO_API_TOKEN');
+  const org = requiredEnv('TURSO_ORG');
+  const response = await fetch(`https://api.turso.tech/v1/organizations/${encodeURIComponent(org)}/databases/${encodeURIComponent(name)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    cache: 'no-store',
+  });
+  if (response.status === 404) return;
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    const message = typeof body?.error === 'string' ? body.error : `HTTP ${response.status}`;
+    throw new Error(`Turso no pudo eliminar la base del condominio: ${message}`);
+  }
+}
