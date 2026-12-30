@@ -273,6 +273,10 @@ export async function POST(request: Request) {
           sql: 'INSERT INTO processed_operations(idempotency_key,operation_id,outcome_json) VALUES(?,?,?)',
           args: [op.idempotencyKey, String(op.id), JSON.stringify({ status: 'success' })],
         });
+        if (session.role === 'super-admin') {
+          // La intención debe persistir antes de aplicar la operación offline.
+          await recordSupportAudit(session.userId, condoId, 'support.offline.' + op.action + '.attempt', op.entity, op.id);
+        }
         await tursoBatch(db.databaseUrl, db.databaseToken, statements);
         if (session.role === 'super-admin') {
           await recordSupportAudit(session.userId, condoId, 'support.offline.' + op.action, op.entity, op.id).catch(() => undefined);
