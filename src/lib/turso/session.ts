@@ -115,7 +115,8 @@ export async function requireAdminSession(): Promise<EfasSession> {
   if (!session || (session.role !== 'super-admin' && session.role !== 'admin')) throw new Error('UNAUTHORIZED');
   if (session.condoId) {
     const { findCondoDatabase } = await import('@/lib/turso/registry');
-    await findCondoDatabase(session.condoId);
+    const condoDatabase = await findCondoDatabase(session.condoId);
+    if (!condoDatabase) throw new Error('UNAUTHORIZED');
   }
   return session;
 }
