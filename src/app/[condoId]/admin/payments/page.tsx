@@ -67,17 +67,21 @@ const formatUSD = (num: number) => {
     return num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
+const propertyLabel = (property?: Property | null) =>
+    property ? [property.tower || property.building || property.street, property.apartment || property.house].filter(Boolean).join(' · ') || 'Sin ubicación' : 'Sin ubicación';
+const propertyKey = (property: Property) => [property.street || '', property.house || '', property.tower || '', property.building || '', property.apartment || ''].join('|');
+
 const BDV_ACCOUNT_ID = "Hlc0ky0QdnaXIsuf19Od";
 const CAJA_PRINCIPAL_ID = "fS0hdoWOyZBuTVuUJSic";
 
-type Owner = { id: string; name: string; properties: { street: string, house: string }[]; balance?: number; role?: string; email?: string; };
+type Property = { street?: string; house?: string; tower?: string; building?: string; apartment?: string; };\ntype Owner = { id: string; name: string; properties: Property[]; balance?: number; role?: string; email?: string; };
 type DistributionLine = { id: string; category: 'ordinaria' | 'extraordinaria'; amount: number; extraordinaryDebtId?: string; isOwn?: boolean; };
-type BeneficiaryRow = { id: string; owner: Owner | null; searchTerm: string; selectedProperty: { street: string, house: string } | null; distributionLines: DistributionLine[]; };
+type BeneficiaryRow = { id: string; owner: Owner | null; searchTerm: string; selectedProperty: Property | null; distributionLines: DistributionLine[]; };
 type PaymentMethod = 'movil' | 'transferencia' | 'efectivo_bs' | 'efectivo_usd' | '';
 type LiquidatedConcept = { ownerId: string; description: string; amountUSD: number; period: string; type: 'deuda' | 'adelanto' | 'abono' | 'extraordinaria' | 'abono_extraordinaria'; };
 type Payment = { 
     id: string; 
-    beneficiaries: { ownerId: string; ownerName: string; amount: number; street?: string; house?: string; category?: string; extraordinaryDebtId?: string; isOwn?: boolean; }[]; 
+    beneficiaries: { ownerId: string; ownerName: string; amount: number; street?: string; house?: string; tower?: string; building?: string; apartment?: string; category?: string; extraordinaryDebtId?: string; isOwn?: boolean; }[]; 
     beneficiaryIds: string[]; 
     totalAmount: number; 
     exchangeRate: number; 
@@ -403,7 +407,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                                     });
                                     liquidatedConcepts.push({
                                         ownerId: beneficiary.ownerId,
-                                        description: `${debt.description} (${beneficiary.street || ''} ${beneficiary.house || ''})`,
+                                        description: `${debt.description} (${propertyLabel(beneficiary)})`,
                                         amountUSD: debt.amountUSD,
                                         period: `${monthsLocale[debt.month]} ${debt.year}`,
                                         type: 'deuda'
@@ -443,7 +447,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
 
                                     liquidatedConcepts.push({
                                         ownerId: beneficiary.ownerId,
-                                        description: `CUOTA ADELANTADA (${beneficiary.street || ''} ${beneficiary.house || ''})`,
+                                        description: `CUOTA ADELANTADA (${propertyLabel(beneficiary)})`,
                                         amountUSD: currentFee,
                                         period: `${monthsLocale[month]} ${year}`,
                                         type: 'adelanto'
@@ -457,7 +461,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                             if (funds.gt(0)) {
                                 liquidatedConcepts.push({
                                     ownerId: beneficiary.ownerId,
-                                    description: `EXCEDENTE APLICADO A SALDO A FAVOR (${beneficiary.street || ''} ${beneficiary.house || ''})`,
+                                    description: `EXCEDENTE APLICADO A SALDO A FAVOR (${propertyLabel(beneficiary)})`,
                                     amountUSD: funds.div(payment.exchangeRate).toNumber(),
                                     period: 'SALDO',
                                     type: 'abono'
@@ -557,9 +561,9 @@ function VerificationComponent({ condoId }: { condoId: string }) {
             const ownerSnap = await getDoc(doc(db, 'condominios', condoId, ownersCollectionName, ownerId));
             const ownerData = ownerSnap.exists() ? ownerSnap.data() : null;
 
-            const propString = beneficiary.street && beneficiary.house 
-                ? `${beneficiary.street} - ${beneficiary.house}` 
-                : (ownerData?.properties?.[0] ? `${ownerData.properties[0].street} - ${ownerData.properties[0].house}` : 'N/A');
+            const propString = propertyLabel(beneficiary) !== 'Sin ubicación'
+                ? propertyLabel(beneficiary)
+                : propertyLabel(ownerData?.properties?.[0]);
 
             // OBTENER SOLO LAS DEUDAS LIQUIDADAS (sin el excedente)
             let deudasLiquidadas: LiquidatedConcept[] = (payment.liquidatedConcepts || [])
@@ -663,9 +667,9 @@ function VerificationComponent({ condoId }: { condoId: string }) {
             const ownerSnap = await getDoc(doc(db, 'condominios', condoId, ownersCollectionName, ownerId));
             const ownerData = ownerSnap.exists() ? ownerSnap.data() : null;
 
-            const propString = beneficiary.street && beneficiary.house 
-                ? `${beneficiary.street} - ${beneficiary.house}` 
-                : (ownerData?.properties?.[0] ? `${ownerData.properties[0].street} - ${ownerData.properties[0].house}` : 'N/A');
+            const propString = propertyLabel(beneficiary) !== 'Sin ubicación'
+                ? propertyLabel(beneficiary)
+                : propertyLabel(ownerData?.properties?.[0]);
 
             let deudasLiquidadas: LiquidatedConcept[] = (payment.liquidatedConcepts || [])
                 .filter(c => c.ownerId === ownerId && (c.type === 'deuda' || c.type === 'adelanto' || c.type === 'extraordinaria'));
@@ -762,9 +766,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
             // Obtener el nombre de todos los beneficiarios
             const beneficiaryNames = payment.beneficiaries.map(b => b.ownerName).join(', ');
             const firstBeneficiary = payment.beneficiaries[0];
-            const property = firstBeneficiary?.street && firstBeneficiary?.house 
-                ? `${firstBeneficiary.street} - ${firstBeneficiary.house}` 
-                : 'N/A';
+            const property = propertyLabel(firstBeneficiary);
             
             const data = {
                 condoName: localCompanyInfo.name || 'CONDOMINIO',
@@ -941,7 +943,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                                 <p className="text-[10px] font-black uppercase text-slate-500 mb-4 tracking-widest">Distribución de Ingreso</p>
                                 {(selectedPayment?.beneficiaries || []).map((b, i) => (
                                     <div key={`ben_${b.ownerId}_${i}`} className="flex justify-between items-center py-3 border-b border-white/5 last:border-0">
-                                        <div className="flex flex-col"><span className="font-black text-white text-xs uppercase italic">{b.ownerName}</span><span className="text-[9px] font-bold text-slate-500 uppercase">{b.street} {b.house}</span></div>
+                                        <div className="flex flex-col"><span className="font-black text-white text-xs uppercase italic">{b.ownerName}</span><span className="text-[9px] font-bold text-slate-500 uppercase">{propertyLabel(b)}</span></div>
                                         <span className="font-black text-primary">Bs. {formatCurrency(b.amount)}</span>
                                     </div>
                                 ))}
@@ -1196,8 +1198,7 @@ function ReportPaymentComponent() {
                         category: line.category
                     };
                     
-                    if (row.selectedProperty?.street) beneficiary.street = row.selectedProperty.street;
-                    if (row.selectedProperty?.house) beneficiary.house = row.selectedProperty.house;
+                    if (row.selectedProperty) Object.assign(beneficiary, row.selectedProperty);
                     
                     if (line.category === 'extraordinaria' && line.extraordinaryDebtId) {
                         beneficiary.extraordinaryDebtId = line.extraordinaryDebtId;
@@ -1293,7 +1294,7 @@ function ReportPaymentComponent() {
                                                 <p className="font-black text-primary uppercase text-xs italic">{row.owner.name}</p>
                                                 {row.selectedProperty && (
                                                     <p className="text-[9px] font-bold text-slate-500 uppercase mt-1">
-                                                        {row.selectedProperty.street} - {row.selectedProperty.house}
+                                                        {propertyLabel(row.selectedProperty)}
                                                     </p>
                                                 )}
                                             </div>
@@ -1304,15 +1305,15 @@ function ReportPaymentComponent() {
                                         
                                         {row.selectedProperty && row.owner.properties && row.owner.properties.length > 0 && (
                                             <Select onValueChange={(v) => {
-                                                const found = row.owner?.properties.find(p => `${p.street}-${p.house}` === v);
+                                                const found = row.owner?.properties.find(p => propertyKey(p) === v);
                                                 updateBeneficiaryRow(row.id, { selectedProperty: found || null });
-                                            }} value={row.selectedProperty ? `${row.selectedProperty.street}-${row.selectedProperty.house}` : ''}>
+                                            }} value={row.selectedProperty ? propertyKey(row.selectedProperty) : ''}>
                                                 <SelectTrigger className="h-10 bg-slate-800 rounded-xl border-none text-white font-bold uppercase text-[10px]">
                                                     <SelectValue placeholder="Seleccionar propiedad..." />
                                                 </SelectTrigger>
                                                 <SelectContent className="bg-slate-900 text-white border-white/10 italic">
                                                     {row.owner.properties.map((p, i) => (
-                                                        <SelectItem key={i} value={`${p.street}-${p.house}`} className="text-[10px] font-black uppercase italic">{p.street} - {p.house}</SelectItem>
+                                                        <SelectItem key={i} value={propertyKey(p)} className="text-[10px] font-black uppercase italic">{propertyLabel(p)}</SelectItem>
                                                     ))}
                                                 </SelectContent>
                                             </Select>
@@ -1705,8 +1706,7 @@ function TransitPaymentsComponent({ condoId }: { condoId: string }) {
                 for (const line of (row.distributionLines || [])) {
                     if (line.amount > 0) {
                         const b: any = { ownerId: row.owner.id, ownerName: row.owner.name, amount: line.amount, category: line.category };
-                        if (row.selectedProperty?.street) b.street = row.selectedProperty.street;
-                        if (row.selectedProperty?.house) b.house = row.selectedProperty.house;
+                        if (row.selectedProperty) Object.assign(b, row.selectedProperty);
                         if (line.category === 'extraordinaria' && line.extraordinaryDebtId) b.extraordinaryDebtId = line.extraordinaryDebtId;
                         beneficiaries.push(b);
                     }
@@ -1819,7 +1819,7 @@ function TransitPaymentsComponent({ condoId }: { condoId: string }) {
                         const year = nextMonthDate.getFullYear(), month = nextMonthDate.getMonth() + 1;
                         await addDoc(collection(db, 'condominios', condoId, 'debts'), {
                             ownerId: beneficiary.ownerId,
-                            property: { street: beneficiary.street || '', house: beneficiary.house || '' },
+                            property: { street: beneficiary.street || '', house: beneficiary.house || '', tower: beneficiary.tower || '', building: beneficiary.building || '', apartment: beneficiary.apartment || '' },
                             year, month, amountUSD: currentFee,
                             description: 'Cuota de Condominio (Adelantado)',
                             status: 'paid', paidAmountUSD: currentFee,
@@ -1839,7 +1839,7 @@ function TransitPaymentsComponent({ condoId }: { condoId: string }) {
                 if (funds.gt(0)) {
                     liquidatedConcepts.push({
                         ownerId: beneficiary.ownerId,
-                        description: `EXCEDENTE A SALDO A FAVOR (${beneficiary.street || ''} ${beneficiary.house || ''})`,
+                        description: `EXCEDENTE A SALDO A FAVOR (${propertyLabel(beneficiary)})`,
                         amountUSD: funds.div(transitExchangeRate).toNumber(),
                         period: 'SALDO', type: 'abono'
                     });
@@ -2190,7 +2190,7 @@ function CalculatorComponent({ condoId, onReport }: { condoId: string, onReport:
                                     <div className="bg-primary/10 p-3 rounded-2xl text-primary"><UserPlus /></div>
                                     <div>
                                         <p className="font-black text-xl uppercase tracking-tighter">{selectedOwner.name}</p>
-                                        <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">{selectedOwner.properties.map(p => `${p.street} ${p.house}`).join(' | ')}</p>
+                                        <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">{selectedOwner.properties.map(p => propertyLabel(p)).join(' | ')}</p>
                                     </div>
                                 </div>
                                 <Button variant="ghost" size="icon" onClick={() => { setSelectedOwner(null); setSelectedDebts([]); setSelectedAdvanceMonths([]); }} className="text-red-500 hover:bg-red-500/10 rounded-full h-12 w-12"><XCircle /></Button>
