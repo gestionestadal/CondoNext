@@ -150,8 +150,12 @@ export default function SuperAdminPage() {
     const condoId = String(condo[0] || '');
     const condoName = String(condo[1] || 'este condominio');
     if (!condoId) return;
+    const sharedStorage = String(condo[4]) === 'shared-registry';
+    const storageWarning = sharedStorage
+      ? 'Esta acción elimina únicamente los documentos y cuentas de este condominio dentro de la base compartida. La base común y los demás condominios no se borrarán.'
+      : 'Esta acción elimina la base Turso exclusiva y las cuentas de este condominio.';
     const confirmation = window.prompt(
-      `Esta acción elimina la base Turso exclusiva y las cuentas de ${condoName}. Se conservará el historial SaaS de pagos y auditoría. Para confirmar, escribe exactamente: ELIMINAR ${condoId}`
+      `${storageWarning} Se conservará el historial SaaS de pagos y auditoría. Para confirmar, escribe exactamente: ELIMINAR ${condoId}`
     );
     if (confirmation !== 'ELIMINAR ' + condoId) {
       if (confirmation !== null) toast({ variant: 'destructive', title: 'Confirmación incorrecta', description: 'No se eliminó ningún dato.' });
@@ -166,7 +170,7 @@ export default function SuperAdminPage() {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'No se pudo eliminar el condominio.');
-      toast({ title: 'Condominio eliminado', description: 'La base dedicada y sus cuentas fueron eliminadas. El historial SaaS se conserva.' });
+      toast({ title: 'Condominio eliminado', description: sharedStorage ? 'Se eliminaron únicamente los datos y cuentas de esta comunidad. La base compartida y otros condominios permanecen intactos.' : 'La base dedicada y sus cuentas fueron eliminadas. El historial SaaS se conserva.' });
       await load();
     } catch (error: any) {
       toast({ variant: 'destructive', title: 'No se pudo eliminar', description: error.message });
