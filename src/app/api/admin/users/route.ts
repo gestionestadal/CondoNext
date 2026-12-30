@@ -175,6 +175,16 @@ export async function DELETE(request: Request) {
     if (session.role === 'super-admin' && (!targetCondoId || (requestedCondoId && requestedCondoId !== targetCondoId))) {
       return NextResponse.json({ error: 'Debes seleccionar el condominio desde el panel global antes de administrar sus usuarios.' }, { status: 403 });
     }
+    if (!targetCondoId) {
+      return NextResponse.json({ error: 'Debes indicar un condominio válido.' }, { status: 400 });
+    }
+    // No desactivar ni borrar la cuenta si no podemos localizar y preparar su base tenant.
+    const tenant = await findCondoDatabase(targetCondoId);
+    if (!tenant) {
+      return NextResponse.json({ error: 'No se encontró la base de datos del condominio; la cuenta permanece intacta.' }, { status: 404 });
+    }
+    await ensureTenantSchema(tenant);
+
     if (account.rows.length) {
       const accountRole = String(account.rows[0][0]);
       const accountCondoId = String(account.rows[0][1] || '');
@@ -199,20 +209,12 @@ export async function DELETE(request: Request) {
       );
     }
 
-    if (!targetCondoId) {
-      return NextResponse.json({ error: 'Debes indicar un condominio válido.' }, { status: 400 });
-    }
-
-    const tenant = await findCondoDatabase(targetCondoId);
-    if (tenant) {
-      await ensureTenantSchema(tenant);
-      await tursoExecute(
-        tenant.databaseUrl,
-        tenant.databaseToken,
-        'DELETE FROM app_documents WHERE document_id=? AND collection_name IN (?,?)',
-        [userId, 'condominios/' + targetCondoId + '/owners', 'condominios/' + targetCondoId + '/propietarios']
-      );
-    }
+    await tursoExecute(
+      tenant.databaseUrl,
+      tenant.databaseToken,
+      'DELETE FROM app_documents WHERE document_id=? AND collection_name IN (?,?)',
+      [userId, 'condominios/' + targetCondoId + '/owners', 'condominios/' + targetCondoId + '/propietarios']
+    );
     if (account.rows.length) {
       await tursoExecute(
         url,
