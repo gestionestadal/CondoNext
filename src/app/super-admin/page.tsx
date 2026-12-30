@@ -189,9 +189,8 @@ export default function SuperAdminPage() {
           <nav className="grid grid-cols-2 gap-1 md:grid-cols-1">
             {nav.map(item => { const Icon = item.icon; return <button key={item.id} onClick={() => setSection(item.id)} className={'flex items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold transition ' + (section === item.id ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:bg-white/5')}><Icon className="h-4 w-4 shrink-0" />{item.label}</button>; })}
           </nav>
-          <div className="mt-5 border-t border-white/10 pt-4">
-            <a href="/super-admin/condominios" className="flex items-center justify-between rounded-xl px-3 py-3 text-sm font-semibold text-slate-300 hover:bg-white/5">Directorio clásico <ExternalLink className="h-4 w-4" /></a>
-            <a href="/super-admin/condominios/nuevo" className="flex items-center justify-between rounded-xl px-3 py-3 text-sm font-semibold text-slate-300 hover:bg-white/5">Registrar condominio <Plus className="h-4 w-4" /></a>
+          <div className="mt-5 border-t border-white/10 px-3 pt-4 text-xs leading-relaxed text-slate-500">
+            La gestión de comunidades, suspensiones y soporte está centralizada en la sección Condominios.
           </div>
         </aside>
 
