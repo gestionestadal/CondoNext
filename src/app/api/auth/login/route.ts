@@ -53,8 +53,14 @@ export async function POST(request: Request) {
     }
 
     if (user.condoId) {
-      try { await findCondoDatabase(user.condoId); }
-      catch { return NextResponse.json({ error: 'El condominio está suspendido o no disponible.' }, { status: 403 }); }
+      try {
+        const condoDatabase = await findCondoDatabase(user.condoId);
+        if (!condoDatabase) {
+          return NextResponse.json({ error: 'El condominio está suspendido o no disponible.' }, { status: 403 });
+        }
+      } catch {
+        return NextResponse.json({ error: 'El condominio está suspendido o no disponible.' }, { status: 403 });
+      }
     }
 
     await clearLoginFailures(email);
