@@ -433,7 +433,10 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                                         ownerId: beneficiary.ownerId,
                                         property: { 
                                             street: beneficiary.street || '',
-                                            house: beneficiary.house || '' 
+                                            house: beneficiary.house || '',
+                                            tower: beneficiary.tower || '',
+                                            building: beneficiary.building || '',
+                                            apartment: beneficiary.apartment || '' 
                                         },
                                         year,
                                         month,
