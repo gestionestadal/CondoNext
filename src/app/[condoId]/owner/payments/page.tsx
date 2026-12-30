@@ -23,11 +23,13 @@ import { BankSelectionModal } from '@/components/bank-selection-modal';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { uploadToImgbb } from '@/lib/imgbb';
 
+type Property = { street?: string; house?: string; tower?: string; building?: string; apartment?: string; };
+
 type Owner = {
     id: string;
     name: string;
     email?: string;
-    properties: { street: string, house: string }[];
+    properties: Property[];
 };
 
 type BeneficiaryRow = {
@@ -35,10 +37,14 @@ type BeneficiaryRow = {
     owner: Owner | null;
     searchTerm: string;
     amount: string;
-    selectedProperty: { street: string, house: string } | null;
+    selectedProperty: Property | null;
     selectedExtraordinaryDebts?: string[];
     extraordinaryTotalUSD?: number;
 };
+
+const propertyLabel = (property?: Property | null) =>
+    property ? [property.tower || property.building || property.street, property.apartment || property.house].filter(Boolean).join(' · ') || 'Sin ubicación' : 'Sin ubicación';
+const propertyKey = (property: Property) => [property.street || '', property.house || '', property.tower || '', property.building || '', property.apartment || ''].join('|');
 
 type PaymentMethod = 'movil' | 'transferencia' | 'efectivo_bs' | '';
 type ExtraordinaryDebt = {
@@ -339,7 +345,7 @@ function ReportPaymentComponent() {
                 return { 
                     ownerId: row.owner!.id, 
                     ownerName: row.owner!.name, 
-                    ...(row.selectedProperty && { street: row.selectedProperty.street, house: row.selectedProperty.house }), 
+                    ...(row.selectedProperty || {}), 
                     amount: Number(row.amount),
                     extraordinaryDebts: selectedDebts,
                     extraordinaryTotalUSD
@@ -710,17 +716,17 @@ function ReportPaymentComponent() {
                                                 {row.owner && row.owner.properties && row.owner.properties.length > 0 && (
                                                     <Select 
                                                         onValueChange={(v) => {
-                                                            const found = row.owner?.properties.find(p => `${p.street}-${p.house}` === v);
+                                                            const found = row.owner?.properties.find(p => propertyKey(p) === v);
                                                             updateBeneficiaryRow(row.id, { selectedProperty: found || null });
                                                         }} 
-                                                        value={row.selectedProperty ? `${row.selectedProperty.street}-${row.selectedProperty.house}` : ''}
+                                                        value={row.selectedProperty ? propertyKey(row.selectedProperty) : ''}
                                                     >
                                                         <SelectTrigger className="h-12 bg-slate-800 rounded-xl border-none text-white font-bold uppercase text-[10px]">
                                                             <SelectValue placeholder="Unidad..." />
                                                         </SelectTrigger>
                                                         <SelectContent className="bg-slate-900 text-white border-white/10 italic">
                                                             {row.owner.properties.map((p, i) => (
-                                                                <SelectItem key={i} value={`${p.street}-${p.house}`} className="text-[10px] font-black uppercase italic">{p.street} - {p.house}</SelectItem>
+                                                                <SelectItem key={i} value={propertyKey(p)} className="text-[10px] font-black uppercase italic">{propertyLabel(p)}</SelectItem>
                                                             ))}
                                                         </SelectContent>
                                                     </Select>
