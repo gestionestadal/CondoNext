@@ -91,8 +91,12 @@ export async function POST(request: Request) {
               .map((p: any) => ({
                 street: String(p?.street || '').trim().slice(0, 80),
                 house: String(p?.house || '').trim().slice(0, 80),
+                tower: String(p?.tower || p?.towerName || '').trim().slice(0, 100),
+                building: String(p?.building || p?.buildingName || '').trim().slice(0, 100),
+                apartment: String(p?.apartment || p?.unit || '').trim().slice(0, 80),
               }))
-              .filter((p: { street: string; house: string }) => p.street || p.house)
+              .filter((p: { street: string; house: string; tower: string; building: string; apartment: string }) =>
+                p.street || p.house || p.tower || p.building || p.apartment)
           : [];
     const ownersCollectionName = condoId === 'condo_01' ? 'owners' : 'propietarios';
     const profile = {
