@@ -49,6 +49,7 @@ function databaseName(condoId: string, displayName: string): string {
 export async function provisionCondoDatabase(input: { condoId: string; displayName: string }): Promise<{ condoId: string; databaseName: string }> {
   const condoId = input.condoId.trim();
   const displayName = input.displayName.trim();
+  if (!['active', 'suspended'].includes(input.restoreStatus)) throw new Error('Estado original del condominio inválido.');
   if (!condoId || condoId.length > 128) throw new Error('Identificador de condominio inválido.');
   if (!displayName || displayName.length > 120) throw new Error('Nombre de condominio inválido.');
 
@@ -186,7 +187,7 @@ export async function deleteCondoDatabase(databaseUrl: string, condoId: string):
  * compartida hacia una base Turso nueva. El registro solo cambia después
  * de copiar y verificar todos los documentos.
  */
-export async function migrateLegacyCondoDatabase(input: { condoId: string; displayName: string }): Promise<{ databaseName: string; documents: number }> {
+export async function migrateLegacyCondoDatabase(input: { condoId: string; displayName: string; restoreStatus: 'active' | 'suspended' }): Promise<{ databaseName: string; documents: number }> {
   const condoId = input.condoId.trim();
   const displayName = input.displayName.trim();
   if (!condoId || condoId.length > 128) throw new Error('Identificador de condominio inválido.');
@@ -235,6 +236,9 @@ export async function migrateLegacyCondoDatabase(input: { condoId: string; displ
     ].join(' '));
 
     const scope = 'condominios/' + condoId + '/%';
+    // El endpoint coloca el registro en provisioning para detener nuevas lecturas/escrituras.
+    // Se espera a que terminen solicitudes que ya estaban en curso antes de tomar la copia.
+    await new Promise(resolve => setTimeout(resolve, 1500));
     const digest = (rows: unknown[][]) => {
       const hash = createHash('sha256');
       for (const row of rows) hash.update(JSON.stringify(row) + '\\n');
@@ -276,8 +280,8 @@ export async function migrateLegacyCondoDatabase(input: { condoId: string; displ
     }
 
     const switched = await tursoExecute(registry.url, registry.token,
-      "UPDATE condo_registry SET database_url=?,database_token=?,updated_at=CURRENT_TIMESTAMP WHERE condo_id=? AND database_url='shared-registry' AND database_token='shared-registry'",
-      [targetUrl, encryptDatabaseToken(targetToken), condoId]);
+      "UPDATE condo_registry SET database_url=?,database_token=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE condo_id=? AND status='provisioning' AND database_url='shared-registry' AND database_token='shared-registry'",
+      [targetUrl, encryptDatabaseToken(targetToken), input.restoreStatus, condoId]);
     if (!switched.rowsAffected) throw new Error('El registro cambió durante la migración; no se cambió la conexión del condominio.');
 
     return { databaseName: name, documents: sourceRows.length };
