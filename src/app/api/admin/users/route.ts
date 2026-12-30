@@ -209,8 +209,8 @@ export async function DELETE(request: Request) {
     if (!tenant) {
       return NextResponse.json({ error: 'No se encontró la base de datos del condominio; la cuenta permanece intacta.' }, { status: 404 });
     }
-    await ensureTenantSchema(tenant);
     releaseLease = await acquireCondoWriteLease(targetCondoId);
+    await ensureTenantSchema(tenant);
 
     if (account.rows.length) {
       const accountRole = String(account.rows[0][0]);
