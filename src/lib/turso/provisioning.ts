@@ -147,7 +147,8 @@ export async function deleteCondoDatabase(databaseUrl: string): Promise<void> {
     throw new Error('La base del condominio no es una base Turso independiente; se protege contra eliminación compartida.');
   }
   const hostname = value.replace(/^libsql:\/\//i, '');
-  const name = hostname.split('.')[0];
+  const match = hostname.match(/^(condo-.+-[a-f0-9]{12})(?:-[a-z0-9-]+)?\.turso\.io$/i);
+  const name = match?.[1] || '';
   if (!/^condo-[a-z0-9-]{8,64}$/i.test(name)) {
     throw new Error('El nombre de la base no cumple el patrón de aprovisionamiento de CondoNEXO.');
   }
