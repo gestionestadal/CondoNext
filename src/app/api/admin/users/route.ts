@@ -119,7 +119,19 @@ export async function POST(request: Request) {
         ['condominios/' + condoId + '/' + ownersCollectionName, userId, JSON.stringify(profile)]
       );
     } catch (profileError) {
-      await tursoExecute(url, token, 'DELETE FROM auth_users WHERE user_id=?', [userId]).catch(() => undefined);
+      try {
+        await tursoExecute(url, token, 'DELETE FROM auth_users WHERE user_id=? AND condo_id=?', [userId, condoId]);
+      } catch {
+        // Si la compensación de borrado también falla, desactivar la cuenta evita
+        // que pueda iniciar sesión sin un perfil tenant válido.
+        await tursoExecute(
+          url,
+          token,
+          'UPDATE auth_users SET active=0,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND condo_id=?',
+          [userId, condoId]
+        );
+        throw new Error('No se pudo guardar el perfil. La cuenta quedó desactivada para evitar un acceso incompleto; requiere revisión.');
+      }
       throw profileError;
     }
 
