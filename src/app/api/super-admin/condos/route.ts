@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { deleteCondoDatabase, provisionCondoDatabase } from '@/lib/turso/provisioning';
 import { requireAdminSession, hashPassword } from '@/lib/turso/session';
 import { ensureTenantSchema, ensureTursoRegistrySchema, findCondoDatabase, getTursoRegistryConfig, SHARED_REGISTRY_MARKER } from '@/lib/turso/registry';
-import { tursoExecute } from '@/lib/turso/http';
+import { tursoBatch, tursoExecute } from '@/lib/turso/http';
 import { BCV_RATE_URL, fetchBcvRatesLast60Days } from '@/lib/bcv-sync';
 import { blockIfDemoReadOnly } from '@/lib/edition-guard';
 export const runtime = 'nodejs';
