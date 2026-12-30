@@ -136,12 +136,13 @@ export async function startSupportContext(condoId: string): Promise<void> {
     condoId: db.condoId,
     exp: Math.floor(Date.now() / 1000) + SUPPORT_CONTEXT_SECONDS,
   })).toString('base64url');
+  // Fail closed: no se activa el contexto de soporte si no queda constancia interna de su apertura.
+  await recordSupportAudit(session.userId, db.condoId, 'support.start');
   const jar = await cookies();
   jar.set(SUPPORT_COOKIE_NAME, payload + '.' + signSupport(payload), {
     httpOnly: true, secure: process.env.NODE_ENV === 'production',
     sameSite: 'strict', path: '/', maxAge: SUPPORT_CONTEXT_SECONDS,
   });
-  await recordSupportAudit(session.userId, db.condoId, 'support.start').catch(() => undefined);
 }
 
 export async function getSupportContext(): Promise<EfasSupportContext | null> {
@@ -171,14 +172,13 @@ export async function endSupportContext(): Promise<void> {
   const session = await getSession();
   if (!session || session.role !== 'super-admin') throw new Error('FORBIDDEN');
   const context = await getSupportContext();
+  // Registrar el cierre antes de borrar el contexto evita cierres sin constancia.
+  if (context) await recordSupportAudit(session.userId, context.condoId, 'support.end');
   const jar = await cookies();
   jar.set(SUPPORT_COOKIE_NAME, '', {
     httpOnly: true, secure: process.env.NODE_ENV === 'production',
     sameSite: 'strict', path: '/', maxAge: 0,
   });
-  if (session?.role === 'super-admin' && context) {
-    await recordSupportAudit(session.userId, context.condoId, 'support.end').catch(() => undefined);
-  }
 }
 
 export async function recordSupportAudit(userId: string, condoId: string, action: string, collection?: string, documentId?: string): Promise<void> {
