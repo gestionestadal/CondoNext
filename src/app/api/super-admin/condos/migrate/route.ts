@@ -1,0 +1,61 @@
+import { randomUUID } from 'node:crypto';
+import { NextResponse } from 'next/server';
+import { migrateLegacyCondoDatabase } from '@/lib/turso/provisioning';
+import { ensureTursoRegistrySchema, getTursoRegistryConfig } from '@/lib/turso/registry';
+import { requireAdminSession } from '@/lib/turso/session';
+import { tursoExecute } from '@/lib/turso/http';
+import { blockIfDemoReadOnly } from '@/lib/edition-guard';
+
+export const runtime = 'nodejs';
+
+function sameOriginCheck(request: Request): void {
+  const origin = request.headers.get('origin');
+  const rawHost = request.headers.get('x-forwarded-host') || request.headers.get('host') || '';
+  const host = rawHost.split(',')[0].trim();
+  if (!origin || !host) throw new Error('FORBIDDEN');
+  try {
+    if (new URL(origin).host !== host) throw new Error('FORBIDDEN');
+  } catch {
+    throw new Error('FORBIDDEN');
+  }
+}
+
+export async function POST(request: Request) {
+  const blocked = blockIfDemoReadOnly();
+  if (blocked) return blocked;
+  try {
+    sameOriginCheck(request);
+    const session = await requireAdminSession();
+    if (session.role !== 'super-admin') return NextResponse.json({ error: 'Solo el superadministrador.' }, { status: 403 });
+    const body = await request.json().catch(() => ({}));
+    const condoId = typeof body.condoId === 'string' ? body.condoId.trim() : '';
+    if (!condoId || condoId.length > 128) return NextResponse.json({ error: 'Identificador de condominio inválido.' }, { status: 400 });
+
+    await ensureTursoRegistrySchema();
+    const { url, token } = getTursoRegistryConfig();
+    const found = await tursoExecute(url, token,
+      'SELECT display_name,database_url,database_token FROM condo_registry WHERE condo_id=? LIMIT 1', [condoId]);
+    if (!found.rows.length) return NextResponse.json({ error: 'Condominio no encontrado.' }, { status: 404 });
+    if (found.rows[0][1] !== 'shared-registry' || found.rows[0][2] !== 'shared-registry') {
+      return NextResponse.json({ error: 'Este condominio ya utiliza una base independiente o tiene un registro inconsistente.' }, { status: 409 });
+    }
+
+    await tursoExecute(url, token,
+      'INSERT INTO support_audit_events(event_id,super_admin_user_id,condo_id,action,collection_name,document_id) VALUES(?,?,?,?,?,?)',
+      [randomUUID(), session.userId, condoId, 'saas.condo.migration.requested', 'condo_registry', condoId]);
+
+    const result = await migrateLegacyCondoDatabase({ condoId, displayName: String(found.rows[0][0] || 'Condominio') });
+
+    await tursoExecute(url, token,
+      'INSERT INTO support_audit_events(event_id,super_admin_user_id,condo_id,action,collection_name,document_id) VALUES(?,?,?,?,?,?)',
+      [randomUUID(), session.userId, condoId, 'saas.condo.migration.completed', 'condo_registry', condoId]);
+
+    return NextResponse.json({ ok: true, condoId, databaseName: result.databaseName, documents: result.documents });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    const status = message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : 500;
+    return NextResponse.json({
+      error: status === 401 ? 'Debes iniciar sesión.' : status === 403 ? 'Origen no autorizado.' : 'No se pudo migrar el condominio. La conexión original se conserva si la verificación no terminó correctamente.'
+    }, { status });
+  }
+}
