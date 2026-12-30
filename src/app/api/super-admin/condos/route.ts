@@ -221,7 +221,7 @@ export async function DELETE(request: Request) {
       const sharedUrl = process.env.TURSO_DATABASE_URL?.trim() || url;
       const sharedToken = process.env.TURSO_AUTH_TOKEN?.trim() || token;
       await tursoBatch(sharedUrl, sharedToken, [
-        { sql: "DELETE FROM app_documents WHERE (collection_name='condominios' AND document_id=?) OR collection_name LIKE ?", args: [condoId, 'condominios/' + condoId + '/%'] }
+        { sql: "DELETE FROM app_documents WHERE (collection_name='condominios' AND document_id=?) OR substr(collection_name,1,length(?))=?", args: [condoId, 'condominios/' + condoId + '/', 'condominios/' + condoId + '/'] }
       ]);
       await tursoBatch(url, token, [
         { sql: 'INSERT INTO support_audit_events(event_id,super_admin_user_id,condo_id,action,collection_name,document_id) VALUES(?,?,?,?,?,?)', args: [randomUUID(), session.userId, condoId, 'saas.condo.delete.completed', 'condo_registry', condoId] },
