@@ -111,7 +111,7 @@ function fail(error: unknown) {
           ? 400
           : message === 'CONDO_NOT_FOUND'
             ? 404
-            : message === 'CONDO_LIFECYCLE_LOCKED' || message === 'CONDO_MIGRATING'
+            : message === 'CONDO_LIFECYCLE_LOCKED' || message === 'CONDO_MIGRATING' || message.includes('no está activa')
               ? 409
               : 500;
   return NextResponse.json(
