@@ -230,7 +230,7 @@ export async function syncCondoExchangeRates(
   const settingsRes = await tursoExecute(
     db.databaseUrl,
     db.databaseToken,
-    'SELECT document_json FROM app_documents WHERE collection_name=? AND document_id=? LIMIT 1',
+    'SELECT document_json,version FROM app_documents WHERE collection_name=? AND document_id=? LIMIT 1',
     [`condominios/${condoId}/config`, 'mainSettings']
   );
 
@@ -286,12 +286,36 @@ export async function syncCondoExchangeRates(
       bcvSource: BCV_RATE_URL,
       lastUpdated: nowIso,
     };
-    await tursoExecute(
-      db.databaseUrl,
-      db.databaseToken,
-      'INSERT INTO app_documents(collection_name,document_id,document_json,version) VALUES(?,?,?,1) ON CONFLICT(collection_name,document_id) DO UPDATE SET document_json=excluded.document_json,version=app_documents.version+1,updated_at=CURRENT_TIMESTAMP',
-      [`condominios/${condoId}/config`, 'mainSettings', JSON.stringify(updatedSettings)]
-    );
+    // Revalidar el registro antes de escribir para no enviar tasas a una base
+    // que ya haya sido sustituida por una migración del condominio.
+    const currentDb = await findCondoDatabase(condoId);
+    if (!currentDb || currentDb.databaseUrl !== db.databaseUrl) {
+      throw new Error('CONDO_DATABASE_CHANGED');
+    }
+
+    const collectionName = `condominios/${condoId}/config`;
+    const serializedSettings = JSON.stringify(updatedSettings);
+    if (settingsRes.rows.length) {
+      const expectedVersion = Number(settingsRes.rows[0][1] || 1);
+      const write = await tursoExecute(
+        db.databaseUrl,
+        db.databaseToken,
+        'UPDATE app_documents SET document_json=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE collection_name=? AND document_id=? AND version=?',
+        [serializedSettings, collectionName, 'mainSettings', expectedVersion]
+      );
+      if (!write.rowsAffected) {
+        throw new Error('BCV_SETTINGS_CONFLICT');
+      }
+    } else {
+      // No usar UPSERT: si otro proceso creó la configuración en paralelo,
+      // la restricción única debe producir un conflicto en vez de sobrescribirla.
+      await tursoExecute(
+        db.databaseUrl,
+        db.databaseToken,
+        'INSERT INTO app_documents(collection_name,document_id,document_json,version) VALUES(?,?,?,1)',
+        [collectionName, 'mainSettings', serializedSettings]
+      );
+    }
   }
 
   return {
