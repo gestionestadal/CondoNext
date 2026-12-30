@@ -236,6 +236,31 @@ export async function migrateLegacyCondoDatabase(input: { condoId: string; displ
       'processed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)'
     ].join(' '));
 
+    // processed_operations no incluye condo_id; se preserva el registro de idempotencia completo
+    // para que una operación offline ya aplicada no vuelva a ejecutarse tras la migración.
+    const operationRows: unknown[][] = [];
+    let operationOffset = 0;
+    while (true) {
+      const page = await tursoExecute(sourceUrl, sourceToken,
+        'SELECT idempotency_key,operation_id,outcome_json,processed_at FROM processed_operations ORDER BY idempotency_key LIMIT 100 OFFSET ?',
+        [operationOffset]);
+      operationRows.push(...page.rows);
+      if (page.rows.length < 100) break;
+      operationOffset += page.rows.length;
+      if (operationOffset > 1000000) throw new Error('El historial de idempotencia supera el límite de seguridad.');
+    }
+    for (let start = 0; start < operationRows.length; start += 50) {
+      const chunk = operationRows.slice(start, start + 50);
+      await tursoBatch(targetUrl, targetToken, chunk.map(row => ({
+        sql: 'INSERT INTO processed_operations(idempotency_key,operation_id,outcome_json,processed_at) VALUES(?,?,?,?)',
+        args: [String(row[0]), String(row[1]), String(row[2]), String(row[3] ?? '')],
+      })));
+    }
+    const copiedOperations = await tursoExecute(targetUrl, targetToken, 'SELECT COUNT(*) FROM processed_operations');
+    if (Number(copiedOperations.rows[0]?.[0] || 0) !== operationRows.length) {
+      throw new Error('No se pudo verificar el historial de operaciones offline.');
+    }
+
     const scope = 'condominios/' + condoId + '/%';
     // El endpoint coloca el registro en provisioning para detener nuevas lecturas/escrituras.
     // Se espera a que terminen solicitudes que ya estaban en curso antes de tomar la copia.
