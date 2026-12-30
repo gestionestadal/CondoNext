@@ -74,7 +74,8 @@ const propertyKey = (property: Property) => [property.street || '', property.hou
 const BDV_ACCOUNT_ID = "Hlc0ky0QdnaXIsuf19Od";
 const CAJA_PRINCIPAL_ID = "fS0hdoWOyZBuTVuUJSic";
 
-type Property = { street?: string; house?: string; tower?: string; building?: string; apartment?: string; };\ntype Owner = { id: string; name: string; properties: Property[]; balance?: number; role?: string; email?: string; };
+type Property = { street?: string; house?: string; tower?: string; building?: string; apartment?: string; };
+type Owner = { id: string; name: string; properties: Property[]; balance?: number; role?: string; email?: string; };
 type DistributionLine = { id: string; category: 'ordinaria' | 'extraordinaria'; amount: number; extraordinaryDebtId?: string; isOwn?: boolean; };
 type BeneficiaryRow = { id: string; owner: Owner | null; searchTerm: string; selectedProperty: Property | null; distributionLines: DistributionLine[]; };
 type PaymentMethod = 'movil' | 'transferencia' | 'efectivo_bs' | 'efectivo_usd' | '';
