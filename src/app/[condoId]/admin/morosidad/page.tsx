@@ -19,7 +19,7 @@ type Debt = {
   id: string; ownerId?: string; property?: Property; year?: number; month?: number;
   amountUSD?: number; paidAmountUSD?: number; status?: string; description?: string;
 };
-type Row = { key: string; location: string; unit: string; owner: string; ownerId: string; amount: number; months: number; oldest: number; periods: string[] };
+type Row = { key: string; location: string; unit: string; owner: string; ownerId: string; amount: number; months: number; oldest: number; periods: string[]; aging: { one: number; twoThree: number; fourSix: number; overSix: number } };
 
 const money = (value: number) => new Intl.NumberFormat('es-VE', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(value);
 const months = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
@@ -87,11 +87,15 @@ export default function MorosidadPage() {
         const period = debt.month && debt.year ? months[debt.month - 1] + ' ' + debt.year : 'Período sin identificar';
         const current = grouped.get(key) || {
           key, location, unit, owner: owner?.name || owner?.displayName || 'Propietario sin nombre',
-          ownerId: debt.ownerId || '', amount: 0, months: 0, oldest: 0, periods: []
+          ownerId: debt.ownerId || '', amount: 0, months: 0, oldest: 0, periods: [], aging: { one: 0, twoThree: 0, fourSix: 0, overSix: 0 }
         };
         current.amount += amount;
         current.months += 1;
         current.oldest = Math.max(current.oldest, age);
+        if (age <= 1) current.aging.one += amount;
+        else if (age <= 3) current.aging.twoThree += amount;
+        else if (age <= 6) current.aging.fourSix += amount;
+        else current.aging.overSix += amount;
         if (!current.periods.includes(period)) current.periods.push(period);
         grouped.set(key, current);
       });
@@ -117,11 +121,22 @@ export default function MorosidadPage() {
   const debtorCount = new Set(filtered.map(row => row.ownerId || row.key)).size;
   const overdueProperties = filtered.length;
   const aging = [
-    { label: '1 mes', count: filtered.filter(r => r.oldest <= 1).length },
-    { label: '2–3 meses', count: filtered.filter(r => r.oldest >= 2 && r.oldest <= 3).length },
-    { label: '4–6 meses', count: filtered.filter(r => r.oldest >= 4 && r.oldest <= 6).length },
-    { label: 'Más de 6 meses', count: filtered.filter(r => r.oldest > 6).length },
+    { label: 'Hasta 1 mes', amount: filtered.reduce((sum,r) => sum + r.aging.one, 0) },
+    { label: '2–3 meses', amount: filtered.reduce((sum,r) => sum + r.aging.twoThree, 0) },
+    { label: '4–6 meses', amount: filtered.reduce((sum,r) => sum + r.aging.fourSix, 0) },
+    { label: 'Más de 6 meses', amount: filtered.reduce((sum,r) => sum + r.aging.overSix, 0) },
   ];
+  const locationTotals = useMemo(() => {
+    const totals = new Map<string, { location: string; amount: number; properties: Set<string>; owners: Set<string> }>();
+    filtered.forEach(row => {
+      const item = totals.get(row.location) || { location: row.location, amount: 0, properties: new Set<string>(), owners: new Set<string>() };
+      item.amount += row.amount;
+      item.properties.add(row.unit);
+      item.owners.add(row.ownerId || row.key);
+      totals.set(row.location, item);
+    });
+    return Array.from(totals.values()).sort((a,b) => b.amount - a.amount);
+  }, [filtered]);
   const title = structure.type === 'buildings-apartments'
     ? (structure.hasTowers ? 'Morosidad por torre y apartamento' : 'Morosidad por edificio y apartamento')
     : 'Morosidad por calle y casa';
@@ -152,7 +167,14 @@ export default function MorosidadPage() {
       <Card>
         <CardHeader><CardTitle>Antigüedad de la morosidad</CardTitle></CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {aging.map(item => <div key={item.label} className="rounded-xl bg-muted/50 p-4"><p className="text-xs text-muted-foreground">{item.label}</p><p className="text-2xl font-black">{item.count}</p><p className="text-xs text-muted-foreground">inmuebles</p></div>)}
+          {aging.map(item => <div key={item.label} className="rounded-xl bg-muted/50 p-4"><p className="text-xs text-muted-foreground">{item.label}</p><p className="text-xl font-black">{money(item.amount)}</p><p className="text-xs text-muted-foreground">saldo adeudado</p></div>)}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>Morosidad agrupada por {structure.type === 'buildings-apartments' ? (structure.hasTowers ? 'torre' : 'edificio') : 'calle'}</CardTitle></CardHeader>
+        <CardContent>
+          {locationTotals.length ? <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left text-xs uppercase text-muted-foreground"><th className="p-3">Ubicación</th><th className="p-3">Inmuebles morosos</th><th className="p-3">Propietarios</th><th className="p-3 text-right">Deuda total</th></tr></thead><tbody>{locationTotals.map(item => <tr key={item.location} className="border-b"><td className="p-3 font-semibold">{item.location}</td><td className="p-3">{item.properties.size}</td><td className="p-3">{item.owners.size}</td><td className="p-3 text-right font-black">{money(item.amount)}</td></tr>)}</tbody></table></div> : <p className="py-5 text-sm text-muted-foreground">No hay ubicaciones con deudas pendientes.</p>}
         </CardContent>
       </Card>
 
