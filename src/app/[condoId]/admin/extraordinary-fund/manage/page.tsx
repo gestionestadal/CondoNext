@@ -21,11 +21,13 @@ import { es } from 'date-fns/locale';
 import { downloadPDF } from '@/lib/print-pdf';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
+interface Property { street?: string; house?: string; tower?: string; building?: string; apartment?: string; }
+
 interface Owner {
     id: string;
     name: string;
     email?: string;
-    properties: { street: string, house: string }[];
+    properties: Property[];
     balance?: number;
     excluidoExtraordinario?: boolean;
 }
@@ -47,6 +49,9 @@ interface OwnerExtraordinaryDebt {
     property: string;
     street: string;
     houseNumber: number;
+    tower?: string;
+    building?: string;
+    apartment?: string;
     debtId: string;
     description: string;
     amountUSD: number;
@@ -55,6 +60,9 @@ interface OwnerExtraordinaryDebt {
     paidAt?: Timestamp;
     paymentId?: string;
 }
+
+const propertyLabel = (property: Property) =>
+    [property.tower || property.building || property.street, property.apartment || property.house].filter(Boolean).join(' · ') || 'Sin ubicación';
 
 const formatUSD = (num: number) => {
     if (typeof num !== 'number' || isNaN(num)) return '0.00';
@@ -66,17 +74,11 @@ const getHouseNumber = (house: string): number => {
     return match ? parseInt(match[0]) : 999;
 };
 
-const sortProperties = (properties: { street: string, house: string }[]) => {
-    const streetOrder: { [key: string]: number } = {
-        'Calle 1': 1, 'Calle 2': 2, 'Calle 3': 3, 'Calle 4': 4,
-        'Calle 5': 5, 'Calle 6': 6, 'Calle 7': 7, 'Calle 8': 8
-    };
-    return [...properties].sort((a, b) => {
-        const streetCompare = (streetOrder[a.street] || 99) - (streetOrder[b.street] || 99);
-        if (streetCompare !== 0) return streetCompare;
-        return getHouseNumber(a.house) - getHouseNumber(b.house);
-    });
-};
+const sortProperties = (properties: Property[]) => [...properties].sort((a, b) => {
+    const locationCompare = String(a.street || a.tower || a.building || '').localeCompare(String(b.street || b.tower || b.building || ''), 'es', { numeric: true });
+    if (locationCompare !== 0) return locationCompare;
+    return getHouseNumber(String(a.house || a.apartment || '')) - getHouseNumber(String(b.house || b.apartment || ''));
+});
 
 export default function ManageExtraordinaryFundPage() {
     const params = useParams();
@@ -155,10 +157,9 @@ export default function ManageExtraordinaryFundPage() {
         return ownersWithProps.sort((a, b) => {
             const aProp = a.sortedProperties[0], bProp = b.sortedProperties[0];
             if (!aProp) return 1; if (!bProp) return -1;
-            const so: Record<string, number> = { 'Calle 1': 1, 'Calle 2': 2, 'Calle 3': 3, 'Calle 4': 4, 'Calle 5': 5, 'Calle 6': 6, 'Calle 7': 7, 'Calle 8': 8 };
-            const sc = (so[aProp.street] || 99) - (so[bProp.street] || 99);
+            const sc = String(aProp.street || aProp.tower || aProp.building || '').localeCompare(String(bProp.street || bProp.tower || bProp.building || ''), 'es', { numeric: true });
             if (sc !== 0) return sc;
-            return getHouseNumber(aProp.house) - getHouseNumber(bProp.house);
+            return getHouseNumber(String(aProp.house || aProp.apartment || '')) - getHouseNumber(String(bProp.house || bProp.apartment || ''));
         });
     };
 
@@ -248,7 +249,7 @@ export default function ManageExtraordinaryFundPage() {
         <table><thead>\n<th>#</th><th class="text-left">Propietario</th><th class="text-left">Propiedad</th><th class="text-right">Monto (USD)</th><th class="text-right">Estado</th></thead><tbody>
         ${items.map(item => {
             const sortedProps = sortProperties(item.owner.properties || []);
-            const propertyDisplay = sortedProps[0] ? `${sortedProps[0].street} - ${sortedProps[0].house}` : (item.debt?.property || 'N/A');
+            const propertyDisplay = sortedProps[0] ? propertyLabel(sortedProps[0]) : (item.debt?.property || 'N/A');
             const displayAmount = type === 'POR PAGAR' ? (item.debt?.pendingUSD || item.debt?.amountUSD || 0) : (item.debt?.amountUSD || 0);
             const statusClass = item.debt?.status === 'paid' ? 'status-pagado' : item.debt?.status === 'partial' ? 'status-parcial' : 'status-pendiente';
             const statusText = item.debt?.status === 'paid' ? 'PAGADO' : item.debt?.status === 'partial' ? `PARCIAL (PEND: $${formatUSD(item.debt?.pendingUSD || 0)})` : 'PENDIENTE';
