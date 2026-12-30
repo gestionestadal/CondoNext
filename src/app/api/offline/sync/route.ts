@@ -306,7 +306,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, results });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
-    const status = message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : message === 'CONDO_LIFECYCLE_LOCKED' || message === 'CONDO_MIGRATING' ? 409 : 500;
+    const status = message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : message === 'CONDO_LIFECYCLE_LOCKED' || message === 'CONDO_MIGRATING' || message.includes('no está activa') ? 409 : 500;
     return NextResponse.json(
       { error: status === 500 ? 'No se pudo sincronizar el lote.' : message },
       { status }
