@@ -69,6 +69,9 @@ export async function POST(request: Request) {
     await ensureTenantSchema(tenant);
 
     const userId = randomUUID();
+    if (session.role === 'super-admin') {
+      await recordSupportAudit(session.userId, condoId, 'support.users.create.attempt', 'auth_users', userId);
+    }
     const passwordHash = await hashPassword(password);
     await tursoExecute(
       url,
@@ -185,6 +188,9 @@ export async function DELETE(request: Request) {
         return NextResponse.json({ error: 'La cuenta no pertenece al condominio seleccionado en soporte.' }, { status: 403 });
       }
       targetCondoId = accountCondoId;
+      if (session.role === 'super-admin') {
+        await recordSupportAudit(session.userId, targetCondoId, 'support.users.delete.attempt', 'auth_users', userId);
+      }
       await tursoExecute(
         url,
         token,
