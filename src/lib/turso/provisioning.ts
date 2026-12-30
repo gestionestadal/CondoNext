@@ -190,6 +190,7 @@ export async function deleteCondoDatabase(databaseUrl: string, condoId: string):
 export async function migrateLegacyCondoDatabase(input: { condoId: string; displayName: string; restoreStatus: 'active' | 'suspended' }): Promise<{ databaseName: string; documents: number }> {
   const condoId = input.condoId.trim();
   const displayName = input.displayName.trim();
+  if (!['active', 'suspended'].includes(input.restoreStatus)) throw new Error('Estado original del condominio inválido.');
   if (!condoId || condoId.length > 128) throw new Error('Identificador de condominio inválido.');
   if (!displayName || displayName.length > 120) throw new Error('Nombre de condominio inválido.');
 
