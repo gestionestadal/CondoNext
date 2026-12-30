@@ -40,7 +40,7 @@ const formatToTwoDecimals = (num: number) => {
 };
 
 const propertyKey = (p: Property) => [p.street || '', p.house || '', p.tower || '', p.building || '', p.apartment || ''].join('|');
-const propertyLabel = (p: Property) => [p.street || p.tower || p.building, p.house || p.apartment].filter(Boolean).join(' · ') || 'Sin ubicación';
+const propertyLabel = (p: Property, structure: { type: string }) => (structure.type === 'buildings-apartments' ? [p.tower || p.building, p.apartment || p.house] : [p.street, p.house]).filter(Boolean).join(' · ') || 'Sin ubicación';
 
 const getSortKeys = (owner: Owner) => {
     const prop = (owner.properties && owner.properties.length > 0) ? owner.properties[0] : {};
@@ -306,7 +306,7 @@ export default function DebtManagementPage() {
     const filteredOwners = useMemo(() => {
         if (!searchTerm) return owners;
         const s = searchTerm.toLowerCase();
-        return owners.filter(o => o.name.toLowerCase().includes(s) || o.properties?.some(p => propertyLabel(p).toLowerCase().includes(s)));
+        return owners.filter(o => o.name.toLowerCase().includes(s) || o.properties?.some(p => propertyLabel(p, propertyStructure).toLowerCase().includes(s)));
     }, [searchTerm, owners]);
 
     useEffect(() => {
@@ -362,7 +362,7 @@ export default function DebtManagementPage() {
                 <CardContent className="p-0">
                     <Table><TableHeader className="bg-slate-950/50"><TableRow className="border-white/5"><TableHead className="px-8 py-6 text-[10px] font-black uppercase text-white/40 italic">Propietario</TableHead><TableHead className="text-[10px] font-black uppercase text-white/40 italic">Ubicación</TableHead><TableHead className="text-[10px] font-black uppercase text-white/40 italic">Deuda Bs.</TableHead><TableHead className="text-[10px] font-black uppercase text-white/40 italic">Saldo Bs.</TableHead><TableHead className="text-right pr-8 text-[10px] font-black uppercase text-white/40 italic">Acción</TableHead></TableRow></TableHeader>
                     <TableBody>
-                        {filteredOwners.map(o => (<TableRow key={o.id} className="hover:bg-white/5 border-white/5 transition-colors"><TableCell className="px-8 font-black text-white text-xs uppercase italic">{o.name}</TableCell><TableCell className="text-slate-400 font-bold text-[10px] uppercase italic">{o.properties?.map(p => propertyLabel(p)).join('; ')}</TableCell><TableCell><Badge variant="destructive" className="font-black italic">Bs. {formatToTwoDecimals((o.pendingDebtUSD || 0) * (activeRate || 0))}</Badge></TableCell><TableCell><Badge variant="success" className="font-black italic bg-emerald-500/10 text-emerald-500 border-emerald-500/20">Bs. {formatToTwoDecimals(o.balance)}</Badge></TableCell><TableCell className="text-right pr-8"><Button variant="ghost" size="sm" onClick={() => { setSelectedOwner(o); setView('detail'); }} className="text-primary font-black uppercase text-[10px] hover:bg-primary/10 italic">Gestionar <WalletCards className="ml-2 h-4 w-4"/></Button></TableCell></TableRow>))}
+                        {filteredOwners.map(o => (<TableRow key={o.id} className="hover:bg-white/5 border-white/5 transition-colors"><TableCell className="px-8 font-black text-white text-xs uppercase italic">{o.name}</TableCell><TableCell className="text-slate-400 font-bold text-[10px] uppercase italic">{o.properties?.map(p => propertyLabel(p, propertyStructure)).join('; ')}</TableCell><TableCell><Badge variant="destructive" className="font-black italic">Bs. {formatToTwoDecimals((o.pendingDebtUSD || 0) * (activeRate || 0))}</Badge></TableCell><TableCell><Badge variant="success" className="font-black italic bg-emerald-500/10 text-emerald-500 border-emerald-500/20">Bs. {formatToTwoDecimals(o.balance)}</Badge></TableCell><TableCell className="text-right pr-8"><Button variant="ghost" size="sm" onClick={() => { setSelectedOwner(o); setView('detail'); }} className="text-primary font-black uppercase text-[10px] hover:bg-primary/10 italic">Gestionar <WalletCards className="ml-2 h-4 w-4"/></Button></TableCell></TableRow>))}
                     </TableBody></Table>
                 </CardContent>
             </Card>
@@ -388,7 +388,7 @@ export default function DebtManagementPage() {
                     return (
                         <Card key={i} className="bg-slate-900 border-none shadow-xl overflow-hidden border border-white/5">
                             <AccordionItem value={key} className="border-none">
-                                <AccordionTrigger className="px-8 py-6 hover:no-underline"><div className="flex items-center gap-4 text-left"><div className="p-3 bg-slate-800 rounded-2xl"><Building className="text-primary"/></div><div><h3 className="text-lg font-black text-white uppercase italic">{propertyLabel(p)}</h3><p className="text-[10px] font-bold text-slate-500 uppercase italic">{pending.length} Pendientes</p></div></div></AccordionTrigger>
+                                <AccordionTrigger className="px-8 py-6 hover:no-underline"><div className="flex items-center gap-4 text-left"><div className="p-3 bg-slate-800 rounded-2xl"><Building className="text-primary"/></div><div><h3 className="text-lg font-black text-white uppercase italic">{propertyLabel(p, propertyStructure)}</h3><p className="text-[10px] font-bold text-slate-500 uppercase italic">{pending.length} Pendientes</p></div></div></AccordionTrigger>
                                 <AccordionContent className="px-8 pb-8 pt-4 border-t border-white/5">
                                     <Table><TableHeader><TableRow className="border-white/5"><TableHead className="text-[10px] font-black uppercase text-white/40 italic">Período</TableHead><TableHead className="text-[10px] font-black uppercase text-white/40 italic">Descripción</TableHead><TableHead className="text-[10px] font-black uppercase text-white/40 italic">Monto Bs.</TableHead><TableHead className="text-right pr-14 text-[10px] font-black uppercase text-white/40 italic">Acciones</TableHead></TableRow></TableHeader>
                                     <TableBody>
@@ -467,7 +467,7 @@ export default function DebtManagementPage() {
                                 <SelectTrigger className="rounded-xl h-12 bg-white/5 border-none font-black text-white uppercase italic"><SelectValue placeholder="SELECCIONAR UNIDAD..." /></SelectTrigger>
                                 <SelectContent className="bg-slate-950 border-white/10 text-white italic">
                                     {selectedOwner?.properties?.map((p, i) => (
-                                        <SelectItem key={i} value={JSON.stringify(p)} className="font-black italic uppercase">{propertyLabel(p)}</SelectItem>
+                                        <SelectItem key={i} value={JSON.stringify(p)} className="font-black italic uppercase" >{propertyLabel(p, propertyStructure)}</SelectItem>
                                     ))}
                                 </SelectContent>
                             </Select>
