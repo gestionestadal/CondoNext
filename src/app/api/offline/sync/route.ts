@@ -6,6 +6,8 @@ import { blockIfDemoReadOnly } from '@/lib/edition-guard';
 import { acquireCondoWriteLease } from '@/lib/turso/tenant-write-lease';
 
 export const runtime = 'nodejs';
+// El límite de ejecución queda por debajo del TTL de leases/bloqueos (10 min).
+export const maxDuration = 300;
 
 const PATH = /^[a-zA-Z][a-zA-Z0-9_/-]{0,190}$/;
 const OWNER_WRITABLE = new Set([
