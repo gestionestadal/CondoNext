@@ -164,6 +164,9 @@ export async function PATCH(request: Request) {
 export async function DELETE(request: Request) {
   const blocked = blockIfDemoReadOnly();
   if (blocked) return blocked;
+  let frozenCondoId: string | null = null;
+  let frozenPreviousStatus: string | null = null;
+  let destructiveStepStarted = false;
   try {
     sameOriginCheck(request);
     const session = await requireAdminSession();
@@ -203,8 +206,11 @@ export async function DELETE(request: Request) {
     if (!freeze.rowsAffected) {
       return NextResponse.json({ error: 'El condominio cambió de estado en paralelo. No se eliminó nada.' }, { status: 409 });
     }
+    frozenCondoId = condoId;
+    frozenPreviousStatus = String(currentStatus);
 
     if (sharedUrl) {
+      destructiveStepStarted = true;
       // En una base compartida se borran únicamente las rutas documentales de este condo.
       // Nunca se elimina físicamente la base común ni se toca el espacio de otros condominios.
       const sharedUrl = process.env.TURSO_DATABASE_URL?.trim() || url;
@@ -219,6 +225,7 @@ export async function DELETE(request: Request) {
       ]);
     } else {
       // La API de Turso elimina solo el recurso dedicado validado por el aprovisionador.
+      destructiveStepStarted = true;
       await deleteCondoDatabase(databaseUrl, condoId);
       await tursoExecute(url, token,
         'INSERT INTO support_audit_events(event_id,super_admin_user_id,condo_id,action,collection_name,document_id) VALUES(?,?,?,?,?,?)',
@@ -231,8 +238,28 @@ export async function DELETE(request: Request) {
     }
     return NextResponse.json({ ok: true, condoId, displayName: String(displayName || '') });
   } catch (error) {
+    if (frozenCondoId && frozenPreviousStatus) {
+      try {
+        const { url, token } = getTursoRegistryConfig();
+        if (!destructiveStepStarted) {
+          // Si aún no se tocaron datos del tenant, devolverlo al estado anterior.
+          await tursoExecute(url, token,
+            "UPDATE condo_registry SET status=?,updated_at=CURRENT_TIMESTAMP WHERE condo_id=? AND status='provisioning'",
+            [frozenPreviousStatus, frozenCondoId]);
+        } else {
+          // Tras iniciar una eliminación parcial, mantenerlo bloqueado para evitar
+          // reactivar una base que podría estar incompleta o haber sido borrada.
+          await tursoExecute(url, token,
+            "UPDATE condo_registry SET status='failed',updated_at=CURRENT_TIMESTAMP WHERE condo_id=? AND status='provisioning'",
+            [frozenCondoId]);
+        }
+        await tursoExecute(url, token,
+          'INSERT INTO support_audit_events(event_id,super_admin_user_id,condo_id,action,collection_name,document_id) VALUES(?,?,?,?,?,?)',
+          [randomUUID(), session.userId, frozenCondoId, destructiveStepStarted ? 'saas.condo.delete.failed' : 'saas.condo.delete.cancelled', 'condo_registry', frozenCondoId]);
+      } catch { /* el registro permanece congelado si no puede verificarse la recuperación */ }
+    }
     const message = error instanceof Error ? error.message : '';
     const status = message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : 500;
-    return NextResponse.json({ error: status === 401 ? 'Debes iniciar sesión.' : status === 403 ? 'Origen no autorizado.' : 'No se pudo completar la eliminación segura del condominio.' }, { status });
+    return NextResponse.json({ error: status === 401 ? 'Debes iniciar sesión.' : status === 403 ? 'Origen no autorizado.' : 'No se pudo completar la eliminación segura del condominio. El estado se conserva bloqueado si no fue posible verificar la recuperación.' }, { status });
   }
 }
