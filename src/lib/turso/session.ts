@@ -81,6 +81,13 @@ export async function createSession(session: Omit<EfasSession, 'exp'>): Promise<
   jar.set(COOKIE_NAME, `${payload}.${sign(payload)}`, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: SESSION_SECONDS });
 }
 export async function clearSession(): Promise<void> {
+  // Cerrar primero el contexto de soporte mientras la sesión firmada aún es válida.
+  // Si el registro de auditoría falla, el cierre de sesión igualmente debe revocar ambas cookies.
+  try {
+    await endSupportContext();
+  } catch {
+    // La revocación de credenciales tiene prioridad sobre cualquier fallo de auditoría.
+  }
   const jar = await cookies();
   jar.set(COOKIE_NAME, '', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 0 });
   jar.set('efas_support_context', '', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', path: '/', maxAge: 0 });
