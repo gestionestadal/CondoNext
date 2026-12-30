@@ -13,6 +13,10 @@ import { db } from '@/lib/turso/connection';
 import { format } from 'date-fns';
 import { downloadPDF } from '@/lib/print-pdf';
 
+const formatOwnerProperty = (property: any) =>
+    [property?.tower || property?.building || property?.street, property?.apartment || property?.house]
+        .filter(Boolean).join(' · ') || 'Sin ubicación';
+
 const plantillasInfo: Record<string, { nombre: string, icono: any, campos: string[] }> = {
     residencia: { nombre: 'Constancia de Residencia', icono: Home, campos: ['tiempo_residencia'] },
     concubinato: { nombre: 'Constancia de Concubinato', icono: Heart, campos: ['pareja_nombre', 'pareja_cedula', 'tiempo_convivencia'] },
@@ -119,7 +123,7 @@ export default function GenerarConstanciaPage() {
         let contenido = plantillaContenido
             .replace(/\[NOMBRE_COMPLETO\]/g, nombreCompleto)
             .replace(/\[CEDULA\]/g, cedula)
-            .replace(/\[PROPIEDAD\]/g, `${property.street} - Casa ${property.house}`)
+            .replace(/\[PROPIEDAD\]/g, formatOwnerProperty(property))
             .replace(/\[DIA\]/g, dia.toString())
             .replace(/\[MES\]/g, mes.charAt(0).toUpperCase() + mes.slice(1))
             .replace(/\[AÑO\]/g, año.toString())
@@ -247,7 +251,7 @@ export default function GenerarConstanciaPage() {
                             </div>
                             <div className="bg-white/5 p-4 rounded-xl">
                                 <p className="text-[8px] font-black uppercase text-slate-500">Propiedad</p>
-                                <p className="font-black text-white text-sm">{property.street} - Casa {property.house}</p>
+                                <p className="font-black text-white text-sm">{formatOwnerProperty(property)}</p>
                             </div>
                         </div>
 
