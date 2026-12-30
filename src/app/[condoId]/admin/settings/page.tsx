@@ -84,7 +84,7 @@ export default function SettingsPage() {
   const [bcvLastSyncAt, setBcvLastSyncAt] = useState<string | null>(null);
   const [newRate, setNewRate] = useState({ date: format(new Date(), 'yyyy-MM-dd'), rate: '' });
   const [newAuthKey, setNewAuthKey] = useState('');
-  const [hasExistingProperties, setHasExistingProperties] = useState(false);
+  const [hasExistingProperties, setHasExistingProperties] = useState(true);
 
   // Estados para gestión de cuentas bancarias
   const [isBankDialogOpen, setIsBankDialogOpen] = useState(false);
@@ -121,7 +121,7 @@ export default function SettingsPage() {
     const ownersCollection = workingCondoId === 'condo_01' ? 'owners' : 'propietarios';
     getDocs(collection(db, 'condominios', workingCondoId, ownersCollection)).then(snapshot => {
       setHasExistingProperties(snapshot.docs.some(item => Array.isArray(item.data().properties) && item.data().properties.length > 0));
-    }).catch(() => setHasExistingProperties(false));
+    }).catch(() => setHasExistingProperties(true));
     const docRef = doc(db, 'condominios', workingCondoId, 'config', 'mainSettings');
   
     const unsubscribe = subscribe(docRef, async (snapshot) => {
