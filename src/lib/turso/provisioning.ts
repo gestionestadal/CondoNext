@@ -1,5 +1,5 @@
 import 'server-only';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { encryptDatabaseToken } from '@/lib/turso/crypto';
 import { tursoExecute, tursoBatch } from '@/lib/turso/http';
 import { ensureTenantSchema, ensureTursoRegistrySchema, getTursoRegistryConfig } from '@/lib/turso/registry';
@@ -187,7 +187,7 @@ export async function deleteCondoDatabase(databaseUrl: string, condoId: string):
  * compartida hacia una base Turso nueva. El registro solo cambia después
  * de copiar y verificar todos los documentos.
  */
-export async function migrateLegacyCondoDatabase(input: { condoId: string; displayName: string; restoreStatus: 'active' | 'suspended' }): Promise<{ databaseName: string; documents: number }> {
+export async function migrateLegacyCondoDatabase(input: { condoId: string; displayName: string; restoreStatus: 'active' | 'suspended'; superAdminUserId: string }): Promise<{ databaseName: string; documents: number }> {
   const condoId = input.condoId.trim();
   const displayName = input.displayName.trim();
   if (!['active', 'suspended'].includes(input.restoreStatus)) throw new Error('Estado original del condominio inválido.');
@@ -322,10 +322,26 @@ export async function migrateLegacyCondoDatabase(input: { condoId: string; displ
       throw new Error('Se detectaron cambios concurrentes en la base original; se canceló la migración para proteger los datos.');
     }
 
-    const switched = await tursoExecute(registry.url, registry.token,
-      "UPDATE condo_registry SET database_url=?,database_token=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE condo_id=? AND status='provisioning' AND database_url='shared-registry' AND database_token='shared-registry'",
-      [targetUrl, encryptDatabaseToken(targetToken), input.restoreStatus, condoId]);
-    if (!switched.rowsAffected) throw new Error('El registro cambió durante la migración; no se cambió la conexión del condominio.');
+    await tursoBatch(registry.url, registry.token, [
+      {
+        sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM condo_registry WHERE condo_id=? AND status='provisioning' AND database_url='shared-registry' AND database_token='shared-registry') THEN 1 ELSE json_extract('invalid','
+  } catch (error) {
+    await platformRequest('/databases/' + encodeURIComponent(name), { method: 'DELETE' }).catch(() => undefined);
+    throw error;
+  }
+}
+) END",
+        args: [condoId],
+      },
+      {
+        sql: "UPDATE condo_registry SET database_url=?,database_token=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE condo_id=? AND status='provisioning' AND database_url='shared-registry' AND database_token='shared-registry'",
+        args: [targetUrl, encryptDatabaseToken(targetToken), input.restoreStatus, condoId],
+      },
+      {
+        sql: 'INSERT INTO support_audit_events(event_id,super_admin_user_id,condo_id,action,collection_name,document_id) VALUES(?,?,?,?,?,?)',
+        args: [randomUUID(), input.superAdminUserId, condoId, 'saas.condo.migration.completed', 'condo_registry', condoId],
+      },
+    ]);
 
     return { databaseName: name, documents: sourceRows.length };
   } catch (error) {
