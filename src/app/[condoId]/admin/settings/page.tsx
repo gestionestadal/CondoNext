@@ -45,12 +45,20 @@ type BankAccount = {
   phone?: string;         // teléfono (solo pago móvil)
 };
 
+type PropertyStructure = {
+  type: 'streets-houses' | 'buildings-apartments';
+  hasTowers: boolean;
+  towers: string[];
+  buildings: string[];
+};
+
 type Settings = {
   companyInfo: CompanyInfo;
   exchangeRates: ExchangeRate[];
   condoFee: number;
   loginSettings: LoginSettings;
   bankAccounts: BankAccount[];
+  propertyStructure: PropertyStructure;
 };
 
 const defaultSettings: Settings = {
@@ -58,7 +66,8 @@ const defaultSettings: Settings = {
   exchangeRates: [],
   condoFee: 0,
   loginSettings: { ownerLoginEnabled: true, disabledMessage: 'Mantenimiento.' },
-  bankAccounts: []
+  bankAccounts: [],
+  propertyStructure: { type: 'streets-houses', hasTowers: false, towers: [], buildings: [] }
 };
 
 export default function SettingsPage() {
@@ -118,7 +127,8 @@ export default function SettingsPage() {
           exchangeRates: data.exchangeRates || [],
           condoFee: data.condoFee || 0,
           loginSettings: { ...defaultSettings.loginSettings, ...data.loginSettings },
-          bankAccounts: data.bankAccounts || []
+          bankAccounts: data.bankAccounts || [],
+          propertyStructure: { ...defaultSettings.propertyStructure, ...(data.propertyStructure || {}) }
         });
         if (typeof data.bcvLastSyncAt === 'string') setBcvLastSyncAt(data.bcvLastSyncAt);
         setLoading(false);
@@ -365,12 +375,13 @@ export default function SettingsPage() {
       </div>
       
       <Tabs defaultValue="company" className="w-full">
-        <TabsList className="grid w-full grid-cols-5 h-14 bg-secondary/30 p-1 rounded-2xl">
+        <TabsList className="grid w-full grid-cols-3 md:grid-cols-6 h-auto min-h-14 bg-secondary/30 p-1 rounded-2xl">
           <TabsTrigger value="company" className="rounded-xl font-black uppercase text-[10px] md:text-xs">Identidad</TabsTrigger>
           <TabsTrigger value="rates" className="rounded-xl font-black uppercase text-[10px] md:text-xs">Tasas BCV</TabsTrigger>
           <TabsTrigger value="bank" className="rounded-xl font-black uppercase text-[10px] md:text-xs">Datos de Pago</TabsTrigger>
           <TabsTrigger value="fees" className="rounded-xl font-black uppercase text-[10px] md:text-xs">Acceso</TabsTrigger>
           <TabsTrigger value="security" className="rounded-xl font-black uppercase text-[10px] md:text-xs">Seguridad</TabsTrigger>
+          <TabsTrigger value="structure" className="rounded-xl font-black uppercase text-[10px] md:text-xs">Inmuebles</TabsTrigger>
         </TabsList>
 
         {/* Pestaña Identidad (sin cambios relevantes) */}
@@ -597,6 +608,44 @@ export default function SettingsPage() {
             </CardFooter>
           </Card>
         </TabsContent>
+        <TabsContent value="structure" className="mt-6">
+          <Card className="rounded-[2.5rem] border-border bg-card overflow-hidden">
+            <CardHeader className="bg-secondary/20 p-8">
+              <CardTitle className="text-xl font-black uppercase flex items-center gap-3"><Building2 className="text-primary" /> Estructura de inmuebles</CardTitle>
+              <p className="text-sm text-muted-foreground">Define cómo se identifican las viviendas de esta comunidad. La modalidad actual se conserva por defecto.</p>
+            </CardHeader>
+            <CardContent className="p-8 space-y-6">
+              <div className="space-y-2">
+                <Label className="text-xs font-black uppercase">Tipo de condominio</Label>
+                <select className="h-12 w-full rounded-xl border border-border bg-input px-4 font-bold" value={settings.propertyStructure?.type || 'streets-houses'} onChange={e => setSettings({ ...settings, propertyStructure: { ...defaultSettings.propertyStructure, ...settings.propertyStructure, type: e.target.value as PropertyStructure['type'] } })}>
+                  <option value="streets-houses">Calles y casas</option>
+                  <option value="buildings-apartments">Edificios y apartamentos</option>
+                </select>
+              </div>
+              {settings.propertyStructure?.type === 'buildings-apartments' && <>
+                <div className="flex items-center justify-between gap-4 rounded-2xl border border-border bg-muted/40 p-4">
+                  <div><Label className="font-black uppercase">¿El condominio tiene torres?</Label><p className="text-xs text-muted-foreground">Activa esta opción si los apartamentos se organizan por torres.</p></div>
+                  <Switch checked={!!settings.propertyStructure.hasTowers} onCheckedChange={checked => setSettings({ ...settings, propertyStructure: { ...settings.propertyStructure, hasTowers: checked } })} />
+                </div>
+                <div className="space-y-2">
+                  <Label className="text-xs font-black uppercase">{settings.propertyStructure.hasTowers ? 'Nombre de cada torre' : 'Nombre de cada edificio'}</Label>
+                  <Textarea className="min-h-36 rounded-xl bg-input" value={(settings.propertyStructure.hasTowers ? settings.propertyStructure.towers : settings.propertyStructure.buildings).join('\n')} onChange={e => {
+                    const names = Array.from(new Set(e.target.value.split('\n').map(value => value.trim()).filter(Boolean))).slice(0, 100);
+                    setSettings({ ...settings, propertyStructure: { ...settings.propertyStructure, ...(settings.propertyStructure.hasTowers ? { towers: names } : { buildings: names }) } });
+                  }} placeholder={settings.propertyStructure.hasTowers ? 'Torre A\nTorre B\nTorre Alcántara\nTorre Bolívar' : 'Edificio 1\nEdificio 2\nResidencias Alcántara'} />
+                  <p className="text-xs text-muted-foreground">Escribe un nombre por línea. Cantidad configurada: {(settings.propertyStructure.hasTowers ? settings.propertyStructure.towers : settings.propertyStructure.buildings).length}. Puedes usar letras, números o nombres personalizados.</p>
+                </div>
+              </>}
+              <div className="rounded-xl bg-muted/40 p-4 text-xs text-muted-foreground">Los registros existentes de calles y casas no se convierten ni se modifican al cambiar esta configuración. La adaptación de formularios y listados debe completarse antes de usar una estructura nueva.</div>
+            </CardContent>
+            <CardFooter className="p-8 bg-secondary/20 flex justify-end">
+              <Button className="rounded-full px-10 h-12 font-black" onClick={() => handleSave('structure', { propertyStructure: settings.propertyStructure })} disabled={saving['structure']}>
+                {saving['structure'] ? <Loader2 className="animate-spin mr-2" /> : <Save className="mr-2 h-4 w-4" />} GUARDAR ESTRUCTURA
+              </Button>
+            </CardFooter>
+          </Card>
+        </TabsContent>
+
       </Tabs>
 
       {/* Diálogo para agregar/editar cuenta bancaria (con RIF) */}
