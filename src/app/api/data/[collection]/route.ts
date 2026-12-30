@@ -450,6 +450,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ col
       if (!Number.isInteger(body.expectedVersion) || body.expectedVersion < 0) {
         return NextResponse.json({ error: 'Falta la versión esperada del documento.' }, { status: 400 });
       }
+      if (ctx.session.role === 'super-admin') {
+        await recordSupportAudit(ctx.session.userId, ctx.condoId, 'support.data.update.attempt', ctx.collection, id);
+      }
       let result;
       if (body.expectedVersion === 0) {
         result = await tursoExecute(
@@ -474,6 +477,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ col
       }
       if (ctx.session.role === 'super-admin') await recordSupportAudit(ctx.session.userId, ctx.condoId, 'support.data.update', ctx.collection, id).catch(() => undefined);
       return NextResponse.json({ ok: true, id, version: body.expectedVersion + 1 });
+    }
+    if (ctx.session.role === 'super-admin') {
+      await recordSupportAudit(ctx.session.userId, ctx.condoId, 'support.data.create.attempt', ctx.collection, id);
     }
     const saved = await tursoExecute(
       ctx.db.databaseUrl,
@@ -510,6 +516,9 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
     }
     if (!Number.isInteger(body.expectedVersion) || body.expectedVersion < 1) {
       return NextResponse.json({ error: 'Falta expectedVersion para eliminar el documento de forma segura.' }, { status: 400 });
+    }
+    if (ctx.session.role === 'super-admin') {
+      await recordSupportAudit(ctx.session.userId, ctx.condoId, 'support.data.delete.attempt', ctx.collection, body.id);
     }
     const deleted = await tursoExecute(
       ctx.db.databaseUrl,
