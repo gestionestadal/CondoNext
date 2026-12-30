@@ -30,13 +30,14 @@ export async function GET() {
     const { url, token } = getTursoRegistryConfig();
     // Sincroniza el estado persistido de suscripciones vencidas antes de calcular métricas.
     await tursoExecute(url, token, "UPDATE condo_subscriptions SET status='expired',updated_at=CURRENT_TIMESTAMP WHERE status='active' AND date(ends_at)<date('now')");
-    const [condos, plans, subscriptions, payments, contacts, tickets, totals] = await Promise.all([
+    const [condos, plans, subscriptions, payments, contacts, tickets, auditEvents, totals] = await Promise.all([
       tursoExecute(url, token, 'SELECT condo_id,display_name,status,created_at FROM condo_registry ORDER BY created_at DESC'),
       tursoExecute(url, token, 'SELECT plan_id,name,duration_months,price,currency,active FROM saas_plans ORDER BY duration_months'),
       tursoExecute(url, token, `SELECT s.subscription_id,s.condo_id,c.display_name,s.plan_id,p.name,s.status,s.starts_at,s.ends_at,s.amount,s.currency,s.notes FROM condo_subscriptions s LEFT JOIN condo_registry c ON c.condo_id=s.condo_id LEFT JOIN saas_plans p ON p.plan_id=s.plan_id ORDER BY s.created_at DESC LIMIT 100`),
       tursoExecute(url, token, `SELECT p.payment_id,p.condo_id,c.display_name,p.subscription_id,p.amount,p.currency,p.method,p.reference,p.paid_at,p.confirmed_by,p.notes FROM subscription_payments p LEFT JOIN condo_registry c ON c.condo_id=p.condo_id ORDER BY p.created_at DESC LIMIT 100`),
       tursoExecute(url, token, 'SELECT contact_id,name,email,phone,company,stage,notes,created_at FROM crm_contacts ORDER BY created_at DESC LIMIT 100'),
       tursoExecute(url, token, 'SELECT ticket_id,condo_id,subject,description,priority,status,created_at FROM support_tickets ORDER BY created_at DESC LIMIT 100'),
+      tursoExecute(url, token, 'SELECT event_id,super_admin_user_id,condo_id,action,collection_name,document_id,created_at FROM support_audit_events ORDER BY created_at DESC LIMIT 200'),
       tursoExecute(url, token, `SELECT
         (SELECT COUNT(*) FROM condo_registry) AS condos,
         (SELECT COUNT(*) FROM condo_registry WHERE status='active') AS active_condos,
@@ -52,6 +53,7 @@ export async function GET() {
       metrics: totals.rows[0] || [],
       condos: map(condos.rows), plans: map(plans.rows), subscriptions: map(subscriptions.rows),
       payments: map(payments.rows), contacts: map(contacts.rows), tickets: map(tickets.rows),
+      auditEvents: map(auditEvents.rows),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
