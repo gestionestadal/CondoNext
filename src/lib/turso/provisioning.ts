@@ -71,21 +71,33 @@ export async function provisionCondoDatabase(input: { condoId: string; displayNa
   }) as PlatformDatabaseResponse;
   const hostname = created.database?.Hostname ?? created.database?.hostname;
   if (!hostname || !/^[a-z0-9.-]+$/i.test(hostname)) {
-    throw new Error('Turso creó la base pero devolvió un hostname inesperado; requiere revisión manual.');
+    await platformRequest(`/databases/${encodeURIComponent(name)}`, { method: 'DELETE' }).catch(() => undefined);
+    throw new Error('Turso devolvió un hostname inesperado; se intentó limpiar la base recién creada.');
   }
   const databaseUrl = `libsql://${hostname}`;
 
-  const tokenResult = await platformRequest(`/databases/${encodeURIComponent(name)}/auth/tokens?authorization=full-access`, {
-    method: 'POST',
-  }) as PlatformDatabaseResponse;
-  if (!tokenResult.jwt) throw new Error('Turso creó la base pero no devolvió el token de acceso.');
+  let tokenResult: PlatformDatabaseResponse;
+  try {
+    tokenResult = await platformRequest(`/databases/${encodeURIComponent(name)}/auth/tokens?authorization=full-access`, {
+      method: 'POST',
+    }) as PlatformDatabaseResponse;
+    if (!tokenResult.jwt) throw new Error('Turso no devolvió el token de acceso.');
+  } catch (error) {
+    await platformRequest(`/databases/${encodeURIComponent(name)}`, { method: 'DELETE' }).catch(() => undefined);
+    throw error;
+  }
 
-  await tursoExecute(
-    registryUrl, registryToken,
-    `INSERT INTO condo_registry (condo_id, display_name, database_url, database_token, status)
-     VALUES (?, ?, ?, ?, 'provisioning')`,
-    [condoId, displayName, databaseUrl, encryptDatabaseToken(tokenResult.jwt)]
-  );
+  try {
+    await tursoExecute(
+      registryUrl, registryToken,
+      `INSERT INTO condo_registry (condo_id, display_name, database_url, database_token, status)
+       VALUES (?, ?, ?, ?, 'provisioning')`,
+      [condoId, displayName, databaseUrl, encryptDatabaseToken(tokenResult.jwt!)]
+    );
+  } catch (error) {
+    await platformRequest(`/databases/${encodeURIComponent(name)}`, { method: 'DELETE' }).catch(() => undefined);
+    throw error;
+  }
 
   try {
     await tursoExecute(databaseUrl, tokenResult.jwt, `
