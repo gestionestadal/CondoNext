@@ -379,6 +379,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ coll
     const sql = id
       ? 'SELECT document_id,document_json,updated_at,version FROM app_documents WHERE collection_name=? AND document_id=? LIMIT 1'
       : 'SELECT document_id,document_json,updated_at,version FROM app_documents WHERE collection_name=? ORDER BY updated_at DESC, document_id ASC LIMIT 1000 OFFSET ?';
+    // La lectura queda auditada antes de consultar y entregar datos al Super Admin.
+    if (ctx.session.role === 'super-admin') {
+      await recordSupportAudit(ctx.session.userId, ctx.condoId, 'support.data.read', ctx.collection, id || undefined);
+    }
     const result = await tursoExecute(
       ctx.db.databaseUrl,
       ctx.db.databaseToken,
@@ -393,9 +397,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ coll
     }));
     if (ctx.session.role === 'owner') {
       documents = await filterDocumentsForOwner(ctx.db, ctx.session, ctx.collection, documents);
-    }
-    if (ctx.session.role === 'super-admin') {
-      await recordSupportAudit(ctx.session.userId, ctx.condoId, 'support.data.read', ctx.collection).catch(() => undefined);
     }
     return NextResponse.json({
       documents,
