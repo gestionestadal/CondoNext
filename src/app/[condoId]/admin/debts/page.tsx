@@ -22,7 +22,7 @@ import Decimal from 'decimal.js';
 import { useAuth } from '@/hooks/use-auth';
 import { useAuthorization } from '@/hooks/use-authorization';
 
-type Owner = { id: string; name: string; balance: number; pendingDebtUSD: number; properties?: { street: string, house: string }[]; role?: string; };
+type Property = { street?: string; house?: string; tower?: string; building?: string; apartment?: string; };\ntype Owner = { id: string; name: string; balance: number; pendingDebtUSD: number; properties?: Property[]; role?: string; };
 type Property = { street: string; house: string; };
 type Debt = { id:string; ownerId: string; property: Property; year: number; month: number; amountUSD: number; description: string; status: 'pending' | 'paid' | 'vencida'; paidAmountUSD?: number; paymentDate?: Timestamp; paymentId?: string; };
 
@@ -39,11 +39,12 @@ const formatToTwoDecimals = (num: number) => {
     return truncated.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
+const propertyKey = (p: Property) => [p.street || '', p.house || '', p.tower || '', p.building || '', p.apartment || ''].join('|');
+const propertyLabel = (p: Property) => [p.street || p.tower || p.building, p.house || p.apartment].filter(Boolean).join(' · ') || 'Sin ubicación';
+
 const getSortKeys = (owner: Owner) => {
-    const prop = (owner.properties && owner.properties.length > 0) ? owner.properties[0] : { street: 'N/A', house: 'N/A' };
-    const streetNum = parseInt(String(prop.street || '').replace('Calle ', '') || '999');
-    const houseNum = parseInt(String(prop.house || '').replace('Casa ', '') || '999');
-    return { streetNum, houseNum };
+    const prop = (owner.properties && owner.properties.length > 0) ? owner.properties[0] : {};
+    return { location: String(prop.street || prop.tower || prop.building || 'N/A'), unit: String(prop.house || prop.apartment || 'N/A') };
 };
 
 export default function DebtManagementPage() {
@@ -58,7 +59,7 @@ export default function DebtManagementPage() {
     const [isGeneratingMonthlyDebt, setIsGeneratingMonthlyDebt] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const [activeRate, setActiveRate] = useState(0);
-    const [condoFee, setCondoFee] = useState(0);
+    const [condoFee, setCondoFee] = useState(0);\n    const [propertyStructure, setPropertyStructure] = useState<{type:string;hasTowers:boolean;towers:string[];buildings:string[]}>({ type: 'streets-houses', hasTowers: false, towers: [], buildings: [] });
     const [selectedOwner, setSelectedOwner] = useState<Owner | null>(null);
     const [selectedOwnerDebts, setSelectedOwnerDebts] = useState<Debt[]>([]);
     const [loadingDebts, setLoadingDebts] = useState(false);
@@ -81,6 +82,7 @@ export default function DebtManagementPage() {
         const unsubSettings = subscribe(doc(db, 'condominios', workingCondoId, 'config', 'mainSettings'), (snap) => {
             if (snap.exists()) {
                 const data = snap.data();
+                setPropertyStructure({ type: data.propertyStructure?.type || 'streets-houses', hasTowers: Boolean(data.propertyStructure?.hasTowers), towers: data.propertyStructure?.towers || [], buildings: data.propertyStructure?.buildings || [] });
                 setCondoFee(data.condoFee || 0);
                 const rates = data.exchangeRates || [];
                 const active = rates.find((r: any) => r.active === true || r.status === 'active');
@@ -98,7 +100,7 @@ export default function DebtManagementPage() {
             
             setOwners(data.sort((a, b) => {
                 const ak = getSortKeys(a), bk = getSortKeys(b);
-                return ak.streetNum !== bk.streetNum ? ak.streetNum - bk.streetNum : ak.houseNum - bk.houseNum;
+                return ak.location.localeCompare(bk.location, 'es', { numeric: true }) || ak.unit.localeCompare(bk.unit, 'es', { numeric: true });
             }));
             setLoading(false);
         });
@@ -163,13 +165,13 @@ export default function DebtManagementPage() {
                 const now = new Date();
                 const year = now.getFullYear(), month = now.getMonth() + 1;
                 const existingSnap = await getDocs(query(collection(db, 'condominios', workingCondoId, 'debts'), where('year', '==', year), where('month', '==', month)));
-                const existingKeys = new Set(existingSnap.docs.map(d => `${d.data().ownerId}-${d.data().property?.street}-${d.data().property?.house}`));
+                const existingKeys = new Set(existingSnap.docs.map(d => `${d.data().ownerId}-${propertyKey(d.data().property || {})}`));
 
                 const batch = writeBatch(db);
                 let count = 0;
                 owners.forEach(o => {
                     o.properties?.forEach(p => {
-                        if (!existingKeys.has(`${o.id}-${p.street}-${p.house}`)) {
+                        if (!existingKeys.has(`${o.id}-${propertyKey(p)}`)) {
                             batch.set(doc(collection(db, 'condominios', workingCondoId, 'debts')), { ownerId: o.id, property: p, year, month, amountUSD: condoFee, description: 'Cuota de Condominio', status: 'pending', published: true });
                             count++;
                         }
@@ -253,7 +255,7 @@ export default function DebtManagementPage() {
         if (!selectedOwner || !workingCondoId || !addForm.amountUSD || !addForm.propertyKey) return;
         setIsSubmitting(true);
         try {
-            const [street, house] = addForm.propertyKey.split('|');
+            const selectedProperty = JSON.parse(addForm.propertyKey) as Property;
             const year = parseInt(addForm.year);
             const month = parseInt(addForm.month);
 
@@ -266,7 +268,7 @@ export default function DebtManagementPage() {
             const snap = await getDocs(q);
             const duplicate = snap.docs.find(d => {
                 const p = d.data().property;
-                return p?.street === street && p?.house === house;
+                return p && propertyKey(p) === propertyKey(selectedProperty);
             });
 
             if (duplicate) {
@@ -281,7 +283,7 @@ export default function DebtManagementPage() {
 
             await addDoc(collection(db, 'condominios', workingCondoId, 'debts'), {
                 ownerId: selectedOwner.id,
-                property: { street, house },
+                property: selectedProperty,
                 year,
                 month,
                 amountUSD: parseFloat(addForm.amountUSD),
@@ -303,7 +305,7 @@ export default function DebtManagementPage() {
     const filteredOwners = useMemo(() => {
         if (!searchTerm) return owners;
         const s = searchTerm.toLowerCase();
-        return owners.filter(o => o.name.toLowerCase().includes(s) || o.properties?.some(p => p.street.toLowerCase().includes(s) || p.house.toLowerCase().includes(s)));
+        return owners.filter(o => o.name.toLowerCase().includes(s) || o.properties?.some(p => propertyLabel(p).toLowerCase().includes(s)));
     }, [searchTerm, owners]);
 
     useEffect(() => {
@@ -318,11 +320,11 @@ export default function DebtManagementPage() {
 
     const debtsByProp = useMemo(() => {
         const map = new Map<string, { pending: Debt[], paid: Debt[] }>();
-        selectedOwner?.properties?.forEach(p => map.set(`${p.street}-${p.house}`, { pending: [], paid: [] }));
+        selectedOwner?.properties?.forEach(p => map.set(propertyKey(p), { pending: [], paid: [] }));
         
         selectedOwnerDebts.forEach(d => {
-            const prop = d.property || (selectedOwner?.properties && selectedOwner.properties[0]) || { street: 'S/D', house: 'S/D' };
-            const key = `${prop.street}-${prop.house}`;
+            const prop = d.property || (selectedOwner?.properties && selectedOwner.properties[0]) || {};
+            const key = propertyKey(prop);
             
             if (!map.has(key)) map.set(key, { pending: [], paid: [] });
             
@@ -359,7 +361,7 @@ export default function DebtManagementPage() {
                 <CardContent className="p-0">
                     <Table><TableHeader className="bg-slate-950/50"><TableRow className="border-white/5"><TableHead className="px-8 py-6 text-[10px] font-black uppercase text-white/40 italic">Propietario</TableHead><TableHead className="text-[10px] font-black uppercase text-white/40 italic">Ubicación</TableHead><TableHead className="text-[10px] font-black uppercase text-white/40 italic">Deuda Bs.</TableHead><TableHead className="text-[10px] font-black uppercase text-white/40 italic">Saldo Bs.</TableHead><TableHead className="text-right pr-8 text-[10px] font-black uppercase text-white/40 italic">Acción</TableHead></TableRow></TableHeader>
                     <TableBody>
-                        {filteredOwners.map(o => (<TableRow key={o.id} className="hover:bg-white/5 border-white/5 transition-colors"><TableCell className="px-8 font-black text-white text-xs uppercase italic">{o.name}</TableCell><TableCell className="text-slate-400 font-bold text-[10px] uppercase italic">{o.properties?.map(p => `${p.street}-${p.house}`).join('; ')}</TableCell><TableCell><Badge variant="destructive" className="font-black italic">Bs. {formatToTwoDecimals((o.pendingDebtUSD || 0) * (activeRate || 0))}</Badge></TableCell><TableCell><Badge variant="success" className="font-black italic bg-emerald-500/10 text-emerald-500 border-emerald-500/20">Bs. {formatToTwoDecimals(o.balance)}</Badge></TableCell><TableCell className="text-right pr-8"><Button variant="ghost" size="sm" onClick={() => { setSelectedOwner(o); setView('detail'); }} className="text-primary font-black uppercase text-[10px] hover:bg-primary/10 italic">Gestionar <WalletCards className="ml-2 h-4 w-4"/></Button></TableCell></TableRow>))}
+                        {filteredOwners.map(o => (<TableRow key={o.id} className="hover:bg-white/5 border-white/5 transition-colors"><TableCell className="px-8 font-black text-white text-xs uppercase italic">{o.name}</TableCell><TableCell className="text-slate-400 font-bold text-[10px] uppercase italic">{o.properties?.map(p => propertyLabel(p)).join('; ')}</TableCell><TableCell><Badge variant="destructive" className="font-black italic">Bs. {formatToTwoDecimals((o.pendingDebtUSD || 0) * (activeRate || 0))}</Badge></TableCell><TableCell><Badge variant="success" className="font-black italic bg-emerald-500/10 text-emerald-500 border-emerald-500/20">Bs. {formatToTwoDecimals(o.balance)}</Badge></TableCell><TableCell className="text-right pr-8"><Button variant="ghost" size="sm" onClick={() => { setSelectedOwner(o); setView('detail'); }} className="text-primary font-black uppercase text-[10px] hover:bg-primary/10 italic">Gestionar <WalletCards className="ml-2 h-4 w-4"/></Button></TableCell></TableRow>))}
                     </TableBody></Table>
                 </CardContent>
             </Card>
@@ -371,7 +373,7 @@ export default function DebtManagementPage() {
             <div className="flex flex-col md:flex-row justify-between items-center gap-4">
                 <Button variant="ghost" onClick={() => setView('list')} className="text-white font-black uppercase text-[10px] h-10 hover:bg-white/5"><ArrowLeft className="mr-2 h-4 w-4"/> Volver</Button>
                 <Button onClick={() => { 
-                    setAddForm(p => ({ ...p, propertyKey: selectedOwner?.properties?.[0] ? `${selectedOwner.properties[0].street}|${selectedOwner.properties[0].house}` : '' }));
+                    setAddForm(p => ({ ...p, propertyKey: selectedOwner?.properties?.[0] ? JSON.stringify(selectedOwner.properties[0]) : '' }));
                     setIsAddDialog(true); 
                 }} className="bg-primary hover:bg-primary/90 text-slate-900 font-black uppercase text-[10px] h-12 rounded-xl italic">
                     <PlusCircle className="mr-2 h-4 w-4"/> Nueva Deuda
@@ -380,12 +382,12 @@ export default function DebtManagementPage() {
             <div className="mb-6"><h2 className="text-3xl font-black text-white uppercase italic tracking-tighter">Deudas de <span className="text-primary">{selectedOwner?.name}</span></h2></div>
             <Accordion type="multiple" className="space-y-4">
                 {selectedOwner?.properties?.map((p, i) => {
-                    const key = `${p.street}-${p.house}`;
+                    const key = propertyKey(p);
                     const { pending, paid } = debtsByProp.get(key) || { pending: [], paid: [] };
                     return (
                         <Card key={i} className="bg-slate-900 border-none shadow-xl overflow-hidden border border-white/5">
                             <AccordionItem value={key} className="border-none">
-                                <AccordionTrigger className="px-8 py-6 hover:no-underline"><div className="flex items-center gap-4 text-left"><div className="p-3 bg-slate-800 rounded-2xl"><Building className="text-primary"/></div><div><h3 className="text-lg font-black text-white uppercase italic">{p.street} - {p.house}</h3><p className="text-[10px] font-bold text-slate-500 uppercase italic">{pending.length} Pendientes</p></div></div></AccordionTrigger>
+                                <AccordionTrigger className="px-8 py-6 hover:no-underline"><div className="flex items-center gap-4 text-left"><div className="p-3 bg-slate-800 rounded-2xl"><Building className="text-primary"/></div><div><h3 className="text-lg font-black text-white uppercase italic">{propertyLabel(p)}</h3><p className="text-[10px] font-bold text-slate-500 uppercase italic">{pending.length} Pendientes</p></div></div></AccordionTrigger>
                                 <AccordionContent className="px-8 pb-8 pt-4 border-t border-white/5">
                                     <Table><TableHeader><TableRow className="border-white/5"><TableHead className="text-[10px] font-black uppercase text-white/40 italic">Período</TableHead><TableHead className="text-[10px] font-black uppercase text-white/40 italic">Descripción</TableHead><TableHead className="text-[10px] font-black uppercase text-white/40 italic">Monto Bs.</TableHead><TableHead className="text-right pr-14 text-[10px] font-black uppercase text-white/40 italic">Acciones</TableHead></TableRow></TableHeader>
                                     <TableBody>
@@ -464,7 +466,7 @@ export default function DebtManagementPage() {
                                 <SelectTrigger className="rounded-xl h-12 bg-white/5 border-none font-black text-white uppercase italic"><SelectValue placeholder="SELECCIONAR UNIDAD..." /></SelectTrigger>
                                 <SelectContent className="bg-slate-950 border-white/10 text-white italic">
                                     {selectedOwner?.properties?.map((p, i) => (
-                                        <SelectItem key={i} value={`${p.street}|${p.house}`} className="font-black italic uppercase">{p.street} - {p.house}</SelectItem>
+                                        <SelectItem key={i} value={JSON.stringify(p)} className="font-black italic uppercase">{propertyLabel(p)}</SelectItem>
                                     ))}
                                 </SelectContent>
                             </Select>
