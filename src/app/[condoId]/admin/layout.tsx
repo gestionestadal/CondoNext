@@ -34,6 +34,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
 
     const adminNavItems: NavItem[] = [
         { href: `/${condoId}/admin/dashboard`, icon: Home, label: "Dashboard" },
+        { href: `/${condoId}/admin/morosidad`, icon: WalletCards, label: "Morosidad" },
         { 
             href: "#",
             icon: Receipt,
@@ -79,6 +80,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
         subMenu: [
             { href: `/${condoId}/admin/accounts`, icon: Wallet, label: "Tesorería" },
             { href: `/${condoId}/admin/debts`, icon: WalletCards, label: "Deudas" },
+            { href: `/${condoId}/admin/morosidad`, icon: ClipboardList, label: "Morosidad" },
             { href: `/${condoId}/admin/financial-balance`, icon: Scale, label: "Balance" },
             { href: `/${condoId}/admin/people`, icon: Users, label: "Personas" },
             { href: `/${condoId}/admin/settings`, icon: Settings, label: "Configuración" },
