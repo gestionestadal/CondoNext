@@ -2,7 +2,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { encryptDatabaseToken } from '@/lib/turso/crypto';
 import { tursoExecute, tursoBatch } from '@/lib/turso/http';
-import { ensureTursoRegistrySchema, getTursoRegistryConfig } from '@/lib/turso/registry';
+import { ensureTenantSchema, ensureTursoRegistrySchema, getTursoRegistryConfig } from '@/lib/turso/registry';
 
 interface PlatformDatabaseResponse {
   database?: { Hostname?: string; hostname?: string; Name?: string; name?: string };
@@ -205,6 +205,7 @@ export async function migrateLegacyCondoDatabase(input: { condoId: string; displ
   const sourceUrl = process.env.TURSO_DATABASE_URL?.trim() || registry.url;
   const sourceToken = process.env.TURSO_AUTH_TOKEN?.trim() || registry.token;
   if (!sourceUrl || !sourceToken) throw new Error('No se pudo resolver la base Turso compartida de origen.');
+  await ensureTenantSchema({ databaseUrl: sourceUrl, databaseToken: sourceToken });
 
   const name = databaseName(condoId, displayName);
   const created = await platformRequest('/databases', {
