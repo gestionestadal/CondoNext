@@ -90,6 +90,15 @@ async function context(request: Request, routeCollection: string) {
   return { db, collection, session, condoId };
 }
 
+async function assertCurrentCondoDatabase(ctx: { condoId: string; db: { databaseUrl: string } }) {
+  // Revalida el estado justo antes de escribir: una migración puede haber
+  // bloqueado el condominio después de resolver la conexión inicial.
+  const current = await findCondoDatabase(ctx.condoId);
+  if (!current || current.databaseUrl !== ctx.db.databaseUrl) {
+    throw new Error('CONDO_MIGRATING');
+  }
+}
+
 function fail(error: unknown) {
   const message = error instanceof Error ? error.message : '';
   const status =
@@ -362,6 +371,7 @@ async function handleBatch(request: Request) {
         await recordSupportAudit(ctx.session.userId, ctx.condoId, 'support.data.' + op.action + '.attempt', op.collection, op.id);
       }
     }
+    await assertCurrentCondoDatabase(ctx);
     await tursoBatch(ctx.db.databaseUrl, ctx.db.databaseToken, statements);
     if (ctx.session.role === 'super-admin') {
       for (const op of body.operations) {
@@ -459,6 +469,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ col
       if (ctx.session.role === 'super-admin') {
         await recordSupportAudit(ctx.session.userId, ctx.condoId, 'support.data.update.attempt', ctx.collection, id);
       }
+      await assertCurrentCondoDatabase(ctx);
       let result;
       if (body.expectedVersion === 0) {
         result = await tursoExecute(
@@ -487,6 +498,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ col
     if (ctx.session.role === 'super-admin') {
       await recordSupportAudit(ctx.session.userId, ctx.condoId, 'support.data.create.attempt', ctx.collection, id);
     }
+    await assertCurrentCondoDatabase(ctx);
     const saved = await tursoExecute(
       ctx.db.databaseUrl,
       ctx.db.databaseToken,
@@ -526,6 +538,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
     if (ctx.session.role === 'super-admin') {
       await recordSupportAudit(ctx.session.userId, ctx.condoId, 'support.data.delete.attempt', ctx.collection, body.id);
     }
+    await assertCurrentCondoDatabase(ctx);
     const deleted = await tursoExecute(
       ctx.db.databaseUrl,
       ctx.db.databaseToken,
