@@ -259,30 +259,10 @@ export async function migrateLegacyCondoDatabase(input: { condoId: string; displ
     }
     if (!sourceRows.length) throw new Error('No se encontraron documentos del condominio en la base compartida; se canceló la migración.');
 
-    // processed_operations no contiene condo_id; se preserva el registro completo
-    // para impedir que una operación offline ya aplicada se vuelva a ejecutar.
-    const operationRows: unknown[][] = [];
-    let operationOffset = 0;
-    while (true) {
-      const page = await tursoExecute(sourceUrl, sourceToken,
-        'SELECT idempotency_key,operation_id,outcome_json,processed_at FROM processed_operations ORDER BY idempotency_key LIMIT 100 OFFSET ?',
-        [operationOffset]);
-      operationRows.push(...page.rows);
-      if (page.rows.length < 100) break;
-      operationOffset += page.rows.length;
-      if (operationOffset > 1000000) throw new Error('El historial de idempotencia supera el límite de seguridad.');
-    }
-    for (let start = 0; start < operationRows.length; start += 50) {
-      const chunk = operationRows.slice(start, start + 50);
-      await tursoBatch(targetUrl, targetToken, chunk.map(row => ({
-        sql: 'INSERT INTO processed_operations(idempotency_key,operation_id,outcome_json,processed_at) VALUES(?,?,?,?)',
-        args: [String(row[0]), String(row[1]), String(row[2]), String(row[3] ?? '')],
-      })));
-    }
-    const copiedOperations = await tursoExecute(targetUrl, targetToken, 'SELECT COUNT(*) FROM processed_operations');
-    if (Number(copiedOperations.rows[0]?.[0] || 0) !== operationRows.length) {
-      throw new Error('No se pudo verificar el historial de operaciones offline.');
-    }
+    // El historial heredado no contiene condo_id: copiarlo completo filtraría
+    // metadatos de otros condominios. Se deja vacío en la base nueva. Si una
+    // operación ya aplicada reaparece por una respuesta perdida, los guards de
+    // expectedVersion del endpoint la convierten en conflicto y evitan duplicarla.
 
     for (let start = 0; start < sourceRows.length; start += 50) {
       const chunk = sourceRows.slice(start, start + 50);
