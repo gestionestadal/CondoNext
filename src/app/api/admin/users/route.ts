@@ -7,6 +7,8 @@ import { blockIfDemoReadOnly } from '@/lib/edition-guard';
 import { acquireCondoWriteLease } from '@/lib/turso/tenant-write-lease';
 
 export const runtime = 'nodejs';
+// El límite de ejecución queda por debajo del TTL de leases/bloqueos (10 min).
+export const maxDuration = 300;
 
 function sameOriginCheck(request: Request): void {
   const origin = request.headers.get('origin');
