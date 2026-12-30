@@ -96,9 +96,16 @@ export async function POST(request: Request) {
     if (provisionedCondoId) {
       try {
         const { url, token } = getTursoRegistryConfig();
-        const tenant = await findCondoDatabase(provisionedCondoId);
-        if (!tenant) throw new Error('No se pudo resolver la base recién aprovisionada para compensar el alta.');
-        await deleteCondoDatabase(tenant.databaseUrl, provisionedCondoId);
+        const tenant = await tursoExecute(url, token,
+          'SELECT database_url,database_token FROM condo_registry WHERE condo_id=? LIMIT 1', [provisionedCondoId]);
+        if (!tenant.rows.length || typeof tenant.rows[0][0] !== 'string' || typeof tenant.rows[0][1] !== 'string') {
+          throw new Error('No se pudo resolver la base recién aprovisionada para compensar el alta.');
+        }
+        if (tenant.rows[0][0] !== SHARED_REGISTRY_MARKER || tenant.rows[0][1] !== SHARED_REGISTRY_MARKER) {
+          await deleteCondoDatabase(String(tenant.rows[0][0]), provisionedCondoId);
+        } else {
+          throw new Error('La compensación detectó un marcador de base compartida inesperado; se protegieron los datos.');
+        }
         await tursoBatch(url, token, [
           { sql: 'DELETE FROM auth_users WHERE condo_id=?', args: [provisionedCondoId] },
           { sql: 'DELETE FROM condo_registry WHERE condo_id=?', args: [provisionedCondoId] }
