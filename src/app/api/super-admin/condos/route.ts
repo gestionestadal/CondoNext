@@ -37,6 +37,7 @@ export async function GET() {
 export async function POST(request: Request) {
   const blocked = blockIfDemoReadOnly();
   if (blocked) return blocked;
+  let provisionedCondoId: string | null = null;
   try {
     sameOriginCheck(request);
     const session = await requireAdminSession();
@@ -58,6 +59,7 @@ export async function POST(request: Request) {
     // CondoNEXO exige una base Turso exclusiva para cada comunidad.
     // Si falta la configuración de aprovisionamiento, se falla sin crear un tenant compartido.
     const provisioned = await provisionCondoDatabase({ condoId, displayName });
+    provisionedCondoId = condoId;
     const databaseName = provisioned.databaseName;
 
     const userId = randomUUID();
@@ -91,9 +93,26 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ ok: true, condoId, databaseName, adminEmail, registrationKey }, { status: 201 });
   } catch (error) {
+    if (provisionedCondoId) {
+      try {
+        const { url, token } = getTursoRegistryConfig();
+        const tenant = await findCondoDatabase(provisionedCondoId);
+        if (!tenant) throw new Error('No se pudo resolver la base recién aprovisionada para compensar el alta.');
+        await deleteCondoDatabase(tenant.databaseUrl, provisionedCondoId);
+        await tursoBatch(url, token, [
+          { sql: 'DELETE FROM auth_users WHERE condo_id=?', args: [provisionedCondoId] },
+          { sql: 'DELETE FROM condo_registry WHERE condo_id=?', args: [provisionedCondoId] }
+        ]);
+      } catch {
+        try {
+          const { url, token } = getTursoRegistryConfig();
+          await tursoExecute(url, token, "UPDATE condo_registry SET status='failed', updated_at=CURRENT_TIMESTAMP WHERE condo_id=?", [provisionedCondoId]);
+        } catch { /* se conserva el registro para recuperación manual */ }
+      }
+    }
     const message = error instanceof Error ? error.message : '';
     const status = message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : 500;
-    return NextResponse.json({ error: status === 401 ? 'Debes iniciar sesión como superadministrador.' : status === 403 ? 'Origen no autorizado.' : 'No se pudo crear el condominio. Revisa la configuración de Turso.' }, { status });
+    return NextResponse.json({ error: status === 401 ? 'Debes iniciar sesión como superadministrador.' : status === 403 ? 'Origen no autorizado.' : 'No se pudo crear el condominio. Se intentó revertir el aprovisionamiento; revisa el directorio si quedó en estado fallido.' }, { status });
   }
 }
 
