@@ -55,17 +55,13 @@ export async function POST(request: Request) {
 
     let result: { databaseName: string; documents: number };
     try {
-      result = await migrateLegacyCondoDatabase({ condoId, displayName: String(found.rows[0][0] || 'Condominio'), restoreStatus });
+      result = await migrateLegacyCondoDatabase({ condoId, displayName: String(found.rows[0][0] || 'Condominio'), restoreStatus, superAdminUserId: session.userId });
     } catch (error) {
       await tursoExecute(url, token,
         "UPDATE condo_registry SET status=?,updated_at=CURRENT_TIMESTAMP WHERE condo_id=? AND status='provisioning' AND database_url='shared-registry'",
         [restoreStatus, condoId]).catch(() => undefined);
       throw error;
     }
-
-    await tursoExecute(url, token,
-      'INSERT INTO support_audit_events(event_id,super_admin_user_id,condo_id,action,collection_name,document_id) VALUES(?,?,?,?,?,?)',
-      [randomUUID(), session.userId, condoId, 'saas.condo.migration.completed', 'condo_registry', condoId]);
 
     return NextResponse.json({ ok: true, condoId, databaseName: result.databaseName, documents: result.documents });
   } catch (error) {
