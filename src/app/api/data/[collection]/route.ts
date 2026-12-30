@@ -4,6 +4,7 @@ import { ensureTenantSchema, findCondoDatabase } from '@/lib/turso/registry';
 import { tursoExecute, tursoBatch } from '@/lib/turso/http';
 import { getSession, getSupportContext, recordSupportAudit, type EfasSession } from '@/lib/turso/session';
 import { blockIfDemoReadOnly } from '@/lib/edition-guard';
+import { acquireCondoWriteLease } from '@/lib/turso/tenant-write-lease';
 
 export const runtime = 'nodejs';
 
@@ -110,7 +111,9 @@ function fail(error: unknown) {
           ? 400
           : message === 'CONDO_NOT_FOUND'
             ? 404
-            : 500;
+            : message === 'CONDO_LIFECYCLE_LOCKED' || message === 'CONDO_MIGRATING'
+              ? 409
+              : 500;
   return NextResponse.json(
     { error: status === 500 ? 'Error interno procesando la solicitud.' : message },
     { status }
@@ -253,6 +256,7 @@ async function filterDocumentsForOwner(
 async function handleBatch(request: Request) {
   const blocked = blockIfDemoReadOnly();
   if (blocked) return blocked;
+  let releaseLease: (() => Promise<void>) | null = null;
   try {
     sameOriginCheck(request);
     const body = await request.json();
@@ -272,6 +276,7 @@ async function handleBatch(request: Request) {
       return NextResponse.json({ error: 'Falta la colección de la operación.' }, { status: 400 });
     }
     const ctx = await context(request, first.collection);
+    releaseLease = await acquireCondoWriteLease(ctx.condoId);
     const statements: any[] = [];
 
     for (const op of body.operations) {
@@ -381,6 +386,8 @@ async function handleBatch(request: Request) {
     return NextResponse.json({ ok: true, applied: body.operations.length });
   } catch (error) {
     return fail(error);
+  } finally {
+    await releaseLease?.().catch(() => undefined);
   }
 }
 
@@ -429,9 +436,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ col
   if (blocked) return blocked;
   const route = await params;
   if (route.collection === 'batch') return handleBatch(request);
+  let releaseLease: (() => Promise<void>) | null = null;
   try {
     sameOriginCheck(request);
     const ctx = await context(request, route.collection);
+    releaseLease = await acquireCondoWriteLease(ctx.condoId);
     const body = await request.json();
     const id = typeof body.id === 'string' && body.id.length <= 512 ? body.id : randomUUID();
     if (!body.data || typeof body.data !== 'object' || Array.isArray(body.data)) {
@@ -512,16 +521,20 @@ export async function POST(request: Request, { params }: { params: Promise<{ col
     return NextResponse.json({ ok: true, id, version: 1 }, { status: 201 });
   } catch (error) {
     return fail(error);
+  } finally {
+    await releaseLease?.().catch(() => undefined);
   }
 }
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ collection: string }> }) {
   const blocked = blockIfDemoReadOnly();
   if (blocked) return blocked;
+  let releaseLease: (() => Promise<void>) | null = null;
   try {
     sameOriginCheck(request);
     const route = await params;
     const ctx = await context(request, route.collection);
+    releaseLease = await acquireCondoWriteLease(ctx.condoId);
     if (ctx.session.role === 'owner') {
       return NextResponse.json(
         { error: 'Los propietarios no pueden eliminar documentos mediante esta operación.' },
@@ -552,5 +565,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ c
     return NextResponse.json({ ok: true });
   } catch (error) {
     return fail(error);
+  } finally {
+    await releaseLease?.().catch(() => undefined);
   }
 }
