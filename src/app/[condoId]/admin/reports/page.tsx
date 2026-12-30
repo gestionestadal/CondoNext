@@ -637,10 +637,9 @@ export default function ReportsPage() {
                 if (a[delinquencySortConfig.key] > b[delinquencySortConfig.key]) return delinquencySortConfig.direction === 'asc' ? 1 : -1;
             }
            
-            if (a.sortKeys.streetNum !== b.sortKeys.streetNum) return a.sortKeys.streetNum - b.sortKeys.streetNum;
-            if (a.sortKeys.houseNum !== b.sortKeys.houseNum) return a.sortKeys.houseNum - b.sortKeys.houseNum;
-
-            return a.name.localeCompare(b.name);
+            const propertyOrder = comparePropertySortKeys(a.sortKeys, b.sortKeys);
+            if (propertyOrder !== 0) return propertyOrder;
+            return a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
         });
 
         return ownersCopy;
