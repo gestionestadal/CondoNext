@@ -60,9 +60,9 @@ export async function acquireCondoWriteLease(condoId: string): Promise<() => Pro
 }
 
 /**
- * Lifecycle lock is acquired only when no unexpired writer lease exists.
- * Keep it until migration/deletion has completed or its rollback has restored
- * the original tenant state. The caller must release it in a finally block.
+ * Lifecycle lock first freezes new writers, then waits up to 20 seconds for
+ * existing leases to drain. Keep it until migration/deletion has completed or
+ * rollback has restored the original tenant state; callers release it in finally.
  */
 export async function acquireCondoLifecycleLock(condoId: string): Promise<() => Promise<void>> {
   await ensureLeaseSchema();
