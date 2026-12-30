@@ -423,7 +423,7 @@ export default function OwnersManagement() {
                         <div className="space-y-5 py-4">
                             <div className="space-y-1.5">
                                 <Label className="text-[10px] font-black uppercase text-white/40 ml-2 tracking-widest">Rol de Usuario</Label>
-                                <Select value={currentOwner.role} onValueChange={(v: Role) => setCurrentOwner({...currentOwner, role: v})}>
+                                <Select value={currentOwner.role} disabled={!!currentOwner.id} onValueChange={(v: Role) => setCurrentOwner({...currentOwner, role: v})}>
                                     <SelectTrigger className="font-black uppercase text-[10px] h-12 rounded-xl bg-white/5 border-none"><SelectValue /></SelectTrigger>
                                     <SelectContent className="bg-slate-950 border-white/10 text-white"><SelectItem value="propietario" className="font-black italic">PROPIETARIO</SelectItem><SelectItem value="administrador" className="font-black italic">ADMINISTRADOR</SelectItem></SelectContent>
                                 </Select>
