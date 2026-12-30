@@ -22,7 +22,8 @@ import Decimal from 'decimal.js';
 import { useAuth } from '@/hooks/use-auth';
 import { useAuthorization } from '@/hooks/use-authorization';
 
-type Property = { street?: string; house?: string; tower?: string; building?: string; apartment?: string; };\ntype Owner = { id: string; name: string; balance: number; pendingDebtUSD: number; properties?: Property[]; role?: string; };
+type Property = { street?: string; house?: string; tower?: string; building?: string; apartment?: string; };
+type Owner = { id: string; name: string; balance: number; pendingDebtUSD: number; properties?: Property[]; role?: string; };
 type Debt = { id:string; ownerId: string; property: Property; year: number; month: number; amountUSD: number; description: string; status: 'pending' | 'paid' | 'vencida'; paidAmountUSD?: number; paymentDate?: Timestamp; paymentId?: string; };
 
 const months = [
@@ -58,7 +59,8 @@ export default function DebtManagementPage() {
     const [isGeneratingMonthlyDebt, setIsGeneratingMonthlyDebt] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const [activeRate, setActiveRate] = useState(0);
-    const [condoFee, setCondoFee] = useState(0);\n    const [propertyStructure, setPropertyStructure] = useState<{type:string;hasTowers:boolean;towers:string[];buildings:string[]}>({ type: 'streets-houses', hasTowers: false, towers: [], buildings: [] });
+    const [condoFee, setCondoFee] = useState(0);
+    const [propertyStructure, setPropertyStructure] = useState<{type:string;hasTowers:boolean;towers:string[];buildings:string[]}>({ type: 'streets-houses', hasTowers: false, towers: [], buildings: [] });
     const [selectedOwner, setSelectedOwner] = useState<Owner | null>(null);
     const [selectedOwnerDebts, setSelectedOwnerDebts] = useState<Debt[]>([]);
     const [loadingDebts, setLoadingDebts] = useState(false);
