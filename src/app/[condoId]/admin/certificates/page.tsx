@@ -28,12 +28,19 @@ interface Plantilla {
     icono: string;
 }
 
+interface Property { street?: string; house?: string; tower?: string; building?: string; apartment?: string; }
+
 interface Owner {
     id: string;
     name: string;
     cedula?: string;
-    properties: { street: string; house: string }[];
+    properties: Property[];
 }
+
+const formatProperty = (property: Property, structure: { type: string }) =>
+    (structure.type === 'buildings-apartments'
+        ? [property.tower || property.building, property.apartment || property.house]
+        : [property.street, property.house]).filter(Boolean).join(' · ') || 'Sin ubicación';
 
 const plantillasDisponibles: Plantilla[] = [
     { id: 'residencia', nombre: 'Constancia de Residencia', icono: 'Home', contenido: `<p>Quien suscribe, en mis funciones de Presidente de <strong>[NOMBRE_CONDOMINIO]</strong>, por medio de la presente hace constar que el(la) ciudadano(a): <strong>[NOMBRE_COMPLETO]</strong>, portador(a) de la cédula de identidad N° <strong>[CEDULA]</strong>, reside en este Urbanismo en el inmueble ubicado en; <strong>[PROPIEDAD]</strong>, desde hace aproximadamente <strong>[TIEMPO_RESIDENCIA]</strong>.</p>
@@ -76,6 +83,7 @@ export default function CertificatesPage() {
     const { companyInfo } = useAuth();
 
     const [owners, setOwners] = useState<Owner[]>([]);
+    const [propertyStructure, setPropertyStructure] = useState<{ type: string }>({ type: 'streets-houses' });
     const [loading, setLoading] = useState(true);
     const [selectedPlantilla, setSelectedPlantilla] = useState<Plantilla | null>(null);
     const [selectedOwner, setSelectedOwner] = useState<Owner | null>(null);
@@ -115,6 +123,9 @@ export default function CertificatesPage() {
                 const snap = await getDocs(q);
                 setOwners(snap.docs.map(d => ({ id: d.id, ...d.data() } as Owner)));
                 
+                const mainSettings = await getDoc(doc(db, 'condominios', condoId, 'config', 'mainSettings'));
+                if (mainSettings.exists()) setPropertyStructure({ type: mainSettings.data().propertyStructure?.type || 'streets-houses' });
+
                 const configRef = doc(db, 'condominios', condoId, 'config', 'certificate_config');
                 const configSnap = await getDoc(configRef);
                 if (configSnap.exists()) {
@@ -180,7 +191,7 @@ export default function CertificatesPage() {
             nombre = selectedOwner.name || '';
             cedula = formData.cedula || selectedOwner.cedula || '';
             const prop = selectedOwner.properties?.[0] || { street: 'Calle', house: 'Casa' };
-            propiedad = `${prop.street} - ${prop.house}`;
+            propiedad = formatProperty(prop, propertyStructure);
             tiempoResidencia = formData.tiempoResidencia;
             parejaNombre = formData.parejaNombre;
             parejaCedula = formData.parejaCedula;
@@ -343,7 +354,7 @@ export default function CertificatesPage() {
                                                     {filteredOwners.map(o => (
                                                         <div key={o.id} onClick={() => { setSelectedOwner(o); setSearchTerm(''); setShowResults(false); }} className="p-3 hover:bg-white/10 cursor-pointer">
                                                             <p className="font-black text-white text-sm">{o.name}</p>
-                                                            <p className="text-[9px] text-white/40">{o.properties?.map(p => `${p.street} - ${p.house}`).join(', ')}</p>
+                                                            <p className="text-[9px] text-white/40">{o.properties?.map(p => formatProperty(p, propertyStructure)).join(', ')}</p>
                                                             <p className="text-[9px] text-white/40">Cédula: {o.cedula || 'No registrada'}</p>
                                                         </div>
                                                     ))}
@@ -354,7 +365,7 @@ export default function CertificatesPage() {
                                         <>
                                             <Input placeholder="Nombre completo" value={formData.nombreCompleto} onChange={e => updateForm('nombreCompleto', e.target.value)} className="rounded-xl bg-slate-800 border-none text-white" />
                                             <Input placeholder="Cédula de identidad (ej: V-12345678)" value={formData.cedula} onChange={e => updateForm('cedula', e.target.value)} className="rounded-xl bg-slate-800 border-none text-white" />
-                                            <Input placeholder="Propiedad (Calle y Casa)" value={formData.propiedad} onChange={e => updateForm('propiedad', e.target.value)} className="rounded-xl bg-slate-800 border-none text-white" />
+                                            <Input placeholder={propertyStructure.type === 'buildings-apartments' ? "Propiedad (Torre/Edificio y Apartamento)" : "Propiedad (Calle y Casa)"} value={formData.propiedad} onChange={e => updateForm('propiedad', e.target.value)} className="rounded-xl bg-slate-800 border-none text-white" />
                                         </>
                                     )}
                                     
