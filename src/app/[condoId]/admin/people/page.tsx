@@ -42,7 +42,7 @@ import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 
 type Role = 'propietario' | 'administrador';
-interface Property { street: string; house: string; }
+interface Property { street?: string; house?: string; tower?: string; building?: string; apartment?: string; }
 interface Owner {
     id: string;
     name: string;
@@ -59,6 +59,13 @@ const emptyOwner: Owner = {
     id: '', name: '', email: null, role: 'propietario', balance: 0,
     properties: [{ street: '', house: '' }], password: '',
 };
+
+type PropertyStructure = { type: 'streets-houses' | 'buildings-apartments'; hasTowers: boolean; towers: string[]; buildings: string[] };
+const defaultPropertyStructure: PropertyStructure = { type: 'streets-houses', hasTowers: false, towers: [], buildings: [] };
+const propertyLabel = (p: Property, structure: PropertyStructure) => structure.type === 'buildings-apartments'
+    ? [p.tower || p.building, p.apartment].filter(Boolean).join(' · ') || 'Sin ubicación'
+    : [p.street, p.house].filter(Boolean).join(' · ') || 'Sin ubicación';
+const propertyKey = (p: Property) => [p.street || '', p.house || '', p.tower || '', p.building || '', p.apartment || ''].join('|');
 
 export default function OwnersManagement() {
     const params = useParams();
@@ -79,12 +86,25 @@ export default function OwnersManagement() {
     const [userToDelete, setUserToDelete] = useState<Owner | null>(null);
     const [currentOwner, setCurrentOwner] = useState<Owner>(emptyOwner);
     const [searchTerm, setSearchTerm] = useState('');
+    const [propertyStructure, setPropertyStructure] = useState<PropertyStructure>(defaultPropertyStructure);
 
     // Estados para Traspaso
     const [transferSource, setTransferSource] = useState<Owner | null>(null);
     const [transferProperty, setTransferProperty] = useState<string>('');
     const [transferTarget, setTransferTarget] = useState<Owner | null>(null);
     const [isProcessingTransfer, setIsProcessingTransfer] = useState(false);
+
+    useEffect(() => {
+        if (!workingCondoId || workingCondoId === '[condoId]') return;
+        let cancelled = false;
+        getDoc(doc(db, 'condominios', workingCondoId, 'config', 'mainSettings')).then(snapshot => {
+            if (!cancelled && snapshot.exists()) {
+                const config = snapshot.data().propertyStructure || {};
+                setPropertyStructure({ ...defaultPropertyStructure, ...config });
+            }
+        }).catch(() => undefined);
+        return () => { cancelled = true; };
+    }, [workingCondoId]);
 
     useEffect(() => {
         if (!workingCondoId || workingCondoId === '[condoId]') return;
@@ -108,12 +128,12 @@ export default function OwnersManagement() {
     const filteredOwners = useMemo(() => owners.filter(o => {
         const search = searchTerm.toLowerCase();
         const nameMatch = (o.name || "").toLowerCase().includes(search);
-        const houseMatch = o.properties?.some(p => 
-            (p.house || "").toLowerCase().includes(search) ||
-            (p.street || "").toLowerCase().includes(search)
+        const houseMatch = o.properties?.some(p =>
+            propertyLabel(p, propertyStructure).toLowerCase().includes(search) ||
+            [p.street,p.house,p.tower,p.building,p.apartment].some(value => String(value || '').toLowerCase().includes(search))
         );
         return nameMatch || houseMatch;
-    }), [owners, searchTerm]);
+    }), [owners, searchTerm, propertyStructure]);
 
     const filteredAdmins = useMemo(() => admins.filter(a => {
         const search = searchTerm.toLowerCase();
@@ -140,7 +160,7 @@ export default function OwnersManagement() {
             index + 1,
             o.name.toUpperCase(),
             o.email || 'SIN CORREO',
-            (o.properties || []).map(p => `${p.street}-${p.house}`).join(' / '),
+            (o.properties || []).map(p => propertyLabel(p, propertyStructure)).join(' / '),
             `Bs. ${(o.balance || 0).toLocaleString('es-VE', { minimumFractionDigits: 2 })}`
         ]);
 
@@ -231,7 +251,8 @@ export default function OwnersManagement() {
         requestAuthorization(async () => {
             setIsProcessingTransfer(true);
             try {
-                const [street, house] = transferProperty.split('|');
+                const selectedProperty = JSON.parse(transferProperty) as Property;
+                const selectedPropertyKey = propertyKey(selectedProperty);
 
                 await runTransaction(db, async (transaction) => {
                     // 1. Obtener referencias
@@ -244,8 +265,8 @@ export default function OwnersManagement() {
                     if (!sSnap.exists() || !tSnap.exists()) throw new Error("Uno de los perfiles ya no existe.");
 
                     // 2. Modificar arreglos de propiedades
-                    const sProps = (sSnap.data().properties || []).filter((p: any) => !(p.street === street && p.house === house));
-                    const tProps = [...(tSnap.data().properties || []), { street, house }];
+                    const sProps = (sSnap.data().properties || []).filter((p: any) => propertyKey(p) !== selectedPropertyKey);
+                    const tProps = [...(tSnap.data().properties || []), selectedProperty];
 
                     transaction.update(sourceRef, { properties: sProps });
                     transaction.update(targetRef, { properties: tProps });
@@ -257,7 +278,7 @@ export default function OwnersManagement() {
                     
                     debtsSnap.docs.forEach(d => {
                         const data = d.data();
-                        if (data.property?.street === street && data.property?.house === house) {
+                        if (data.property && propertyKey(data.property) === selectedPropertyKey) {
                             transaction.update(d.ref, { ownerId: transferTarget.id });
                         }
                     });
@@ -321,7 +342,7 @@ export default function OwnersManagement() {
                             <Building className="h-4 w-4 text-primary mt-0.5 shrink-0" />
                             <span className="uppercase tracking-tight italic leading-tight">
                                 {user.properties?.length > 0 
-                                    ? user.properties.map(p => `${p.street} ${p.house}`).join(' | ') 
+                                    ? user.properties.map(p => propertyLabel(p, propertyStructure)).join(' | ') 
                                     : "Sin ubicación"}
                             </span>
                         </div>
@@ -359,7 +380,7 @@ export default function OwnersManagement() {
                     <Button onClick={() => setIsTransferDialogOpen(true)} variant="outline" className="border-primary text-primary font-black uppercase text-[10px] px-6 h-12 rounded-xl italic">
                         <ArrowLeftRight className="mr-2 h-4 w-4" /> Traspasar Propiedad
                     </Button>
-                    <Button onClick={() => { setCurrentOwner(emptyOwner); setIsDialogOpen(true); }} className="bg-primary hover:bg-primary/90 text-primary-foreground font-black uppercase text-[10px] px-8 h-12 rounded-xl shadow-lg shadow-primary/20 italic">
+                    <Button onClick={() => { setCurrentOwner({ ...emptyOwner, properties: [propertyStructure.type === 'streets-houses' ? { street: '', house: '' } : (propertyStructure.hasTowers ? { tower: '', apartment: '' } : { building: '', apartment: '' })] }); setIsDialogOpen(true); }} className="bg-primary hover:bg-primary/90 text-primary-foreground font-black uppercase text-[10px] px-8 h-12 rounded-xl shadow-lg shadow-primary/20 italic">
                         <PlusCircle className="mr-2 h-4 w-4" /> Nuevo Registro
                     </Button>
                 </div>
@@ -441,13 +462,27 @@ export default function OwnersManagement() {
 
                             {currentOwner.role === 'propietario' && (
                                 <div className="space-y-4 animate-in slide-in-from-top-2 duration-300">
-                                    <div className="flex items-center justify-between px-2"><Label className="text-[10px] font-black uppercase text-primary tracking-widest">Unidades Vinculadas</Label><Button variant="ghost" size="sm" onClick={() => { const props = [...(currentOwner.properties || [])]; props.push({ street: '', house: '' }); setCurrentOwner({...currentOwner, properties: props}); }} className="h-7 text-[9px] font-black uppercase border border-primary/20 text-primary hover:bg-primary/10 rounded-lg"><Plus className="h-3 w-3 mr-1" /> Añadir Unidad</Button></div>
+                                    <div className="flex items-center justify-between px-2"><Label className="text-[10px] font-black uppercase text-primary tracking-widest">Unidades Vinculadas</Label><Button variant="ghost" size="sm" onClick={() => { const props = [...(currentOwner.properties || [])]; props.push(propertyStructure.type === 'streets-houses' ? { street: '', house: '' } : (propertyStructure.hasTowers ? { tower: '', apartment: '' } : { building: '', apartment: '' })); setCurrentOwner({...currentOwner, properties: props}); }} className="h-7 text-[9px] font-black uppercase border border-primary/20 text-primary hover:bg-primary/10 rounded-lg"><Plus className="h-3 w-3 mr-1" /> Añadir Unidad</Button></div>
                                     {currentOwner.properties.map((prop, index) => (
                                         <div key={index} className="p-4 bg-white/5 rounded-2xl border border-white/5 relative group/prop">
-                                            <div className="grid grid-cols-2 gap-4">
-                                                <div className="space-y-1.5"><Label className="text-[9px] font-bold uppercase text-white/30 ml-2 tracking-widest">Calle / Sector</Label><div className="relative"><Input className="font-black uppercase h-10 rounded-xl bg-slate-800 border-none pl-9 text-white italic text-xs" placeholder="CALLE 1" value={prop.street || ''} onChange={(e) => { const props = [...currentOwner.properties]; props[index].street = e.target.value; setCurrentOwner({...currentOwner, properties: props}); }} /><Building className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/20" /></div></div>
-                                                <div className="space-y-1.5"><Label className="text-[9px] font-bold uppercase text-white/30 ml-2 tracking-widest">Casa / Unidad</Label><div className="relative"><Input className="font-black uppercase h-10 rounded-xl bg-slate-800 border-none pl-9 text-white italic text-xs" placeholder="CASA 10" value={prop.house || ''} onChange={(e) => { const props = [...currentOwner.properties]; props[index].house = e.target.value; setCurrentOwner({...currentOwner, properties: props}); }} /><Home className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/20" /></div></div>
-                                            </div>
+                                            {propertyStructure.type === 'streets-houses' ? (
+                                                <div className="grid grid-cols-2 gap-4">
+                                                    <div className="space-y-1.5"><Label className="text-[9px] font-bold uppercase text-white/30 ml-2 tracking-widest">Calle / Sector</Label><Input className="font-black uppercase h-10 rounded-xl bg-slate-800 border-none text-white italic text-xs" placeholder="CALLE 1" value={prop.street || ''} onChange={e => { const props = [...currentOwner.properties]; props[index] = { ...props[index], street: e.target.value }; setCurrentOwner({ ...currentOwner, properties: props }); }} /></div>
+                                                    <div className="space-y-1.5"><Label className="text-[9px] font-bold uppercase text-white/30 ml-2 tracking-widest">Casa / Unidad</Label><Input className="font-black uppercase h-10 rounded-xl bg-slate-800 border-none text-white italic text-xs" placeholder="CASA 10" value={prop.house || ''} onChange={e => { const props = [...currentOwner.properties]; props[index] = { ...props[index], house: e.target.value }; setCurrentOwner({ ...currentOwner, properties: props }); }} /></div>
+                                                </div>
+                                            ) : (
+                                                <div className="grid grid-cols-2 gap-4">
+                                                    <div className="space-y-1.5"><Label className="text-[9px] font-bold uppercase text-white/30 ml-2 tracking-widest">{propertyStructure.hasTowers ? 'Torre' : 'Edificio'}</Label>
+                                                        {((propertyStructure.hasTowers ? propertyStructure.towers : propertyStructure.buildings).length > 0) ? (
+                                                            <Select value={propertyStructure.hasTowers ? (prop.tower || '') : (prop.building || '')} onValueChange={value => { const props = [...currentOwner.properties]; props[index] = { ...props[index], ...(propertyStructure.hasTowers ? { tower: value, building: '' } : { building: value, tower: '' }) }; setCurrentOwner({ ...currentOwner, properties: props }); }}>
+                                                                <SelectTrigger className="h-10 rounded-xl bg-slate-800 border-none text-white text-xs"><SelectValue placeholder="Seleccionar..." /></SelectTrigger>
+                                                                <SelectContent className="bg-slate-950 text-white">{(propertyStructure.hasTowers ? propertyStructure.towers : propertyStructure.buildings).map(name => <SelectItem key={name} value={name}>{name}</SelectItem>)}</SelectContent>
+                                                            </Select>
+                                                        ) : <Input className="font-black uppercase h-10 rounded-xl bg-slate-800 border-none text-white text-xs" placeholder={propertyStructure.hasTowers ? 'TORRE A' : 'EDIFICIO 1'} value={propertyStructure.hasTowers ? (prop.tower || '') : (prop.building || '')} onChange={e => { const props = [...currentOwner.properties]; props[index] = { ...props[index], ...(propertyStructure.hasTowers ? { tower: e.target.value } : { building: e.target.value }) }; setCurrentOwner({ ...currentOwner, properties: props }); }} />}
+                                                    </div>
+                                                    <div className="space-y-1.5"><Label className="text-[9px] font-bold uppercase text-white/30 ml-2 tracking-widest">Apartamento</Label><Input className="font-black uppercase h-10 rounded-xl bg-slate-800 border-none text-white italic text-xs" placeholder="APARTAMENTO 101" value={prop.apartment || ''} onChange={e => { const props = [...currentOwner.properties]; props[index] = { ...props[index], apartment: e.target.value }; setCurrentOwner({ ...currentOwner, properties: props }); }} /></div>
+                                                </div>
+                                            )}
                                             {currentOwner.properties.length > 1 && (<Button variant="ghost" size="icon" className="absolute -top-2 -right-2 h-6 w-6 rounded-full bg-red-500 text-white hover:bg-red-600 shadow-lg" onClick={() => { const props = currentOwner.properties.filter((_, i) => i !== index); setCurrentOwner({...currentOwner, properties: props}); }}><X className="h-3 w-3" /></Button>)}
                                         </div>
                                     ))}
@@ -502,7 +537,7 @@ export default function OwnersManagement() {
                                 <Select onValueChange={setTransferProperty}>
                                     <SelectTrigger className="h-12 bg-slate-800 border-primary/20 font-black uppercase text-xs italic rounded-xl"><SelectValue placeholder="ELIGE LA PROPIEDAD..." /></SelectTrigger>
                                     <SelectContent className="bg-slate-900 border-white/10 text-white">
-                                        {transferSource.properties.map((p, i) => (<SelectItem key={i} value={`${p.street}|${p.house}`} className="italic font-bold">{p.street} - {p.house}</SelectItem>))}
+                                        {transferSource.properties.map((p, i) => (<SelectItem key={i} value={JSON.stringify(p)} className="italic font-bold">{propertyLabel(p, propertyStructure)}</SelectItem>))}
                                     </SelectContent>
                                 </Select>
                             </div>
