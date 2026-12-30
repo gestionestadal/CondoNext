@@ -69,9 +69,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, condoId, databaseName: result.databaseName, documents: result.documents });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
-    const status = message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : 500;
+    const status = message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : message === 'CONDO_WRITERS_BUSY_OR_LIFECYCLE_LOCKED' ? 409 : 500;
     return NextResponse.json({
-      error: status === 401 ? 'Debes iniciar sesión.' : status === 403 ? 'Origen no autorizado.' : 'No se pudo migrar el condominio. La conexión original se conserva si la verificación no terminó correctamente.'
+      error: status === 401 ? 'Debes iniciar sesión.' : status === 403 ? 'Origen no autorizado.' : status === 409 ? 'El condominio tiene escrituras activas u otra operación de ciclo de vida. Inténtalo nuevamente.' : 'No se pudo migrar el condominio. La conexión original se conserva si la verificación no terminó correctamente.'
     }, { status });
   } finally {
     await releaseLifecycleLock?.().catch(() => undefined);
