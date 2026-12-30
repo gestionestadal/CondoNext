@@ -356,6 +356,12 @@ async function handleBatch(request: Request) {
         });
       }
     }
+    if (ctx.session.role === 'super-admin') {
+      // Registrar todas las intenciones antes del batch; si la auditoría falla, no se modifica el condominio.
+      for (const op of body.operations) {
+        await recordSupportAudit(ctx.session.userId, ctx.condoId, 'support.data.' + op.action + '.attempt', op.collection, op.id);
+      }
+    }
     await tursoBatch(ctx.db.databaseUrl, ctx.db.databaseToken, statements);
     if (ctx.session.role === 'super-admin') {
       for (const op of body.operations) {
