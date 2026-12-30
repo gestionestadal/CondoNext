@@ -166,11 +166,14 @@ export async function findCondoDatabase(condoId: string): Promise<CondoDatabaseR
     throw new Error('El registro del condominio tiene credenciales inválidas.');
   }
   if (databaseUrl === SHARED_REGISTRY_MARKER && databaseToken === SHARED_REGISTRY_MARKER) {
+    // Los tenants heredados viven en la base principal; el registro SaaS puede estar separado.
+    const sharedUrl = process.env.TURSO_DATABASE_URL?.trim() || config.url;
+    const sharedToken = process.env.TURSO_AUTH_TOKEN?.trim() || config.token;
     return {
       condoId: String(storedId),
       displayName: String(displayName),
-      databaseUrl: config.url,
-      databaseToken: config.token,
+      databaseUrl: sharedUrl,
+      databaseToken: sharedToken,
       status: 'active',
       shared: true,
     };
