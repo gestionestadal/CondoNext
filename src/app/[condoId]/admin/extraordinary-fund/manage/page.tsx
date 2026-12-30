@@ -177,8 +177,8 @@ export default function ManageExtraordinaryFundPage() {
                 for (const prop of sortProperties(owner.properties || [])) {
                     const debtRef = doc(collection(db, 'condominios', condoId, 'owner_extraordinary_debts'));
                     batch.set(debtRef, {
-                        ownerId: owner.id, ownerName: owner.name, property: `${prop.street} - ${prop.house}`,
-                        street: prop.street, houseNumber: getHouseNumber(prop.house),
+                        ownerId: owner.id, ownerName: owner.name, property: propertyLabel(prop),
+                        street: prop.street || prop.tower || prop.building || '', houseNumber: getHouseNumber(String(prop.house || prop.apartment || '')), tower: prop.tower || '', building: prop.building || '', apartment: prop.apartment || '',
                         debtId: campaignRef.id, description: formData.description.toUpperCase(),
                         amountUSD, status: 'pending', createdAt: serverTimestamp()
                     });
