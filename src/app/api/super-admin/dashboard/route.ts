@@ -29,7 +29,7 @@ export async function GET() {
     await ensureTursoRegistrySchema();
     const { url, token } = getTursoRegistryConfig();
     const [condos, plans, subscriptions, payments, contacts, tickets, auditEvents, totals] = await Promise.all([
-      tursoExecute(url, token, 'SELECT condo_id,display_name,status,created_at FROM condo_registry ORDER BY created_at DESC'),
+      tursoExecute(url, token, 'SELECT condo_id,display_name,status,created_at,database_url FROM condo_registry ORDER BY created_at DESC'),
       tursoExecute(url, token, 'SELECT plan_id,name,duration_months,price,currency,active FROM saas_plans ORDER BY duration_months'),
       tursoExecute(url, token, `SELECT s.subscription_id,s.condo_id,c.display_name,s.plan_id,p.name,CASE WHEN s.status='active' AND date(s.ends_at)<date('now') THEN 'expired' ELSE s.status END,s.starts_at,s.ends_at,s.amount,s.currency,s.notes FROM condo_subscriptions s LEFT JOIN condo_registry c ON c.condo_id=s.condo_id LEFT JOIN saas_plans p ON p.plan_id=s.plan_id ORDER BY s.created_at DESC LIMIT 100`),
       tursoExecute(url, token, `SELECT p.payment_id,p.condo_id,c.display_name,p.subscription_id,p.amount,p.currency,p.method,p.reference,p.paid_at,p.confirmed_by,p.notes FROM subscription_payments p LEFT JOIN condo_registry c ON c.condo_id=p.condo_id ORDER BY p.created_at DESC LIMIT 100`),
