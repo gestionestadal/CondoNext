@@ -237,8 +237,31 @@ export async function migrateLegacyCondoDatabase(input: { condoId: string; displ
       'processed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)'
     ].join(' '));
 
-    // processed_operations no incluye condo_id; se preserva el registro de idempotencia completo
-    // para que una operación offline ya aplicada no vuelva a ejecutarse tras la migración.
+    // Se bloquean nuevas solicitudes antes de entrar aquí y se deja finalizar
+    // cualquier escritura que ya estuviera en curso.
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    const scope = 'condominios/' + condoId + '/%';
+    const digest = (rows: unknown[][]) => {
+      const hash = createHash('sha256');
+      for (const row of rows) hash.update(JSON.stringify(row) + String.fromCharCode(10));
+      return hash.digest('hex');
+    };
+
+    const sourceRows: unknown[][] = [];
+    let offset = 0;
+    while (true) {
+      const page = await tursoExecute(sourceUrl, sourceToken,
+        "SELECT collection_name,document_id,document_json,created_at,updated_at,version FROM app_documents WHERE (collection_name='condominios' AND document_id=?) OR collection_name LIKE ? ORDER BY collection_name,document_id LIMIT 100 OFFSET ?",
+        [condoId, scope, offset]);
+      sourceRows.push(...page.rows);
+      if (page.rows.length < 100) break;
+      offset += page.rows.length;
+      if (offset > 1000000) throw new Error('La migración supera el límite de seguridad de documentos.');
+    }
+    if (!sourceRows.length) throw new Error('No se encontraron documentos del condominio en la base compartida; se canceló la migración.');
+
+    // processed_operations no contiene condo_id; se preserva el registro completo
+    // para impedir que una operación offline ya aplicada se vuelva a ejecutar.
     const operationRows: unknown[][] = [];
     let operationOffset = 0;
     while (true) {
@@ -262,28 +285,6 @@ export async function migrateLegacyCondoDatabase(input: { condoId: string; displ
       throw new Error('No se pudo verificar el historial de operaciones offline.');
     }
 
-    const scope = 'condominios/' + condoId + '/%';
-    // El endpoint coloca el registro en provisioning para detener nuevas lecturas/escrituras.
-    // Se espera a que terminen solicitudes que ya estaban en curso antes de tomar la copia.
-    await new Promise(resolve => setTimeout(resolve, 1500));
-    const digest = (rows: unknown[][]) => {
-      const hash = createHash('sha256');
-      for (const row of rows) hash.update(JSON.stringify(row) + '\\n');
-      return hash.digest('hex');
-    };
-    const sourceRows: unknown[][] = [];
-    let offset = 0;
-    while (true) {
-      const page = await tursoExecute(sourceUrl, sourceToken,
-        "SELECT collection_name,document_id,document_json,created_at,updated_at,version FROM app_documents WHERE (collection_name='condominios' AND document_id=?) OR collection_name LIKE ? ORDER BY collection_name,document_id LIMIT 100 OFFSET ?",
-        [condoId, scope, offset]);
-      sourceRows.push(...page.rows);
-      if (page.rows.length < 100) break;
-      offset += page.rows.length;
-      if (offset > 1000000) throw new Error('La migración supera el límite de seguridad de documentos.');
-    }
-    if (!sourceRows.length) throw new Error('No se encontraron documentos del condominio en la base compartida; se canceló la migración.');
-
     for (let start = 0; start < sourceRows.length; start += 50) {
       const chunk = sourceRows.slice(start, start + 50);
       await tursoBatch(targetUrl, targetToken, chunk.map(row => ({
@@ -292,47 +293,36 @@ export async function migrateLegacyCondoDatabase(input: { condoId: string; displ
       })));
     }
 
-    const targetRows: unknown[][] = [];
-    offset = 0;
-    while (true) {
-      const page = await tursoExecute(targetUrl, targetToken,
-        "SELECT collection_name,document_id,document_json,created_at,updated_at,version FROM app_documents WHERE (collection_name='condominios' AND document_id=?) OR collection_name LIKE ? ORDER BY collection_name,document_id LIMIT 100 OFFSET ?",
-        [condoId, scope, offset]);
-      targetRows.push(...page.rows);
-      if (page.rows.length < 100) break;
-      offset += page.rows.length;
-    }
+    const readTenantRows = async (databaseUrl: string, databaseToken: string) => {
+      const rows: unknown[][] = [];
+      let cursor = 0;
+      while (true) {
+        const page = await tursoExecute(databaseUrl, databaseToken,
+          "SELECT collection_name,document_id,document_json,created_at,updated_at,version FROM app_documents WHERE (collection_name='condominios' AND document_id=?) OR collection_name LIKE ? ORDER BY collection_name,document_id LIMIT 100 OFFSET ?",
+          [condoId, scope, cursor]);
+        rows.push(...page.rows);
+        if (page.rows.length < 100) break;
+        cursor += page.rows.length;
+      }
+      return rows;
+    };
+    const targetRows = await readTenantRows(targetUrl, targetToken);
     if (targetRows.length !== sourceRows.length || digest(targetRows) !== digest(sourceRows)) {
       throw new Error('La verificación de integridad no coincide; el condominio permanece conectado a su base original.');
     }
 
-    // Segunda lectura de origen: detecta cualquier escritura que ya estuviera en vuelo
-    // cuando se pausó el tenant. Si cambió, se cancela y se conserva la conexión anterior.
-    const finalSourceRows: unknown[][] = [];
-    offset = 0;
-    while (true) {
-      const page = await tursoExecute(sourceUrl, sourceToken,
-        "SELECT collection_name,document_id,document_json,created_at,updated_at,version FROM app_documents WHERE (collection_name='condominios' AND document_id=?) OR collection_name LIKE ? ORDER BY collection_name,document_id LIMIT 100 OFFSET ?",
-        [condoId, scope, offset]);
-      finalSourceRows.push(...page.rows);
-      if (page.rows.length < 100) break;
-      offset += page.rows.length;
-    }
+    // Segunda lectura de origen: si había una escritura en vuelo, se cancela.
+    const finalSourceRows = await readTenantRows(sourceUrl, sourceToken);
     if (finalSourceRows.length !== sourceRows.length || digest(finalSourceRows) !== digest(sourceRows)) {
       throw new Error('Se detectaron cambios concurrentes en la base original; se canceló la migración para proteger los datos.');
     }
 
+    const current = await tursoExecute(registry.url, registry.token,
+      "SELECT condo_id FROM condo_registry WHERE condo_id=? AND status='provisioning' AND database_url='shared-registry' AND database_token='shared-registry' LIMIT 1",
+      [condoId]);
+    if (!current.rows.length) throw new Error('El registro cambió durante la migración; no se cambió la conexión del condominio.');
+
     await tursoBatch(registry.url, registry.token, [
-      {
-        sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM condo_registry WHERE condo_id=? AND status='provisioning' AND database_url='shared-registry' AND database_token='shared-registry') THEN 1 ELSE json_extract('invalid','
-  } catch (error) {
-    await platformRequest('/databases/' + encodeURIComponent(name), { method: 'DELETE' }).catch(() => undefined);
-    throw error;
-  }
-}
-) END",
-        args: [condoId],
-      },
       {
         sql: "UPDATE condo_registry SET database_url=?,database_token=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE condo_id=? AND status='provisioning' AND database_url='shared-registry' AND database_token='shared-registry'",
         args: [targetUrl, encryptDatabaseToken(targetToken), input.restoreStatus, condoId],
@@ -342,6 +332,10 @@ export async function migrateLegacyCondoDatabase(input: { condoId: string; displ
         args: [randomUUID(), input.superAdminUserId, condoId, 'saas.condo.migration.completed', 'condo_registry', condoId],
       },
     ]);
+
+    const verifiedSwitch = await tursoExecute(registry.url, registry.token,
+      'SELECT condo_id FROM condo_registry WHERE condo_id=? AND database_url=? LIMIT 1', [condoId, targetUrl]);
+    if (!verifiedSwitch.rows.length) throw new Error('No se pudo confirmar el cambio de conexión del condominio.');
 
     return { databaseName: name, documents: sourceRows.length };
   } catch (error) {
