@@ -70,21 +70,47 @@ export async function acquireCondoLifecycleLock(condoId: string): Promise<() => 
   await tursoExecute(url, token, "DELETE FROM condo_write_leases WHERE condo_id=? AND expires_at<=CURRENT_TIMESTAMP", [condoId]);
   await tursoExecute(url, token, "DELETE FROM condo_lifecycle_locks WHERE condo_id=? AND expires_at<=CURRENT_TIMESTAMP", [condoId]);
   const lockToken = randomUUID();
+
+  // First reserve the lifecycle lock without waiting for current writers. The
+  // insert and writer-lease insert are serialized by SQLite: once this row is
+  // present, all new writers are rejected while existing leases drain.
   const inserted = await tursoExecute(
     url,
     token,
     `INSERT INTO condo_lifecycle_locks(condo_id,lock_token,expires_at)
-     SELECT ?,?,datetime('now','+10 minutes')
+     SELECT ?,?,datetime('now','+${LEASE_TTL_MINUTES} minutes')
      WHERE EXISTS(SELECT 1 FROM condo_registry WHERE condo_id=? AND status IN ('active','suspended'))
-       AND NOT EXISTS(SELECT 1 FROM condo_write_leases WHERE condo_id=? AND expires_at>CURRENT_TIMESTAMP)
        AND NOT EXISTS(SELECT 1 FROM condo_lifecycle_locks WHERE condo_id=? AND expires_at>CURRENT_TIMESTAMP)`,
-    [condoId, lockToken, condoId, condoId, condoId]
+    [condoId, lockToken, condoId, condoId]
   );
   if (inserted.rowsAffected !== 1) throw new Error('CONDO_WRITERS_BUSY_OR_LIFECYCLE_LOCKED');
-  let released = false;
-  return async () => {
-    if (released) return;
-    released = true;
+
+  const release = async () => {
     await tursoExecute(url, token, 'DELETE FROM condo_lifecycle_locks WHERE condo_id=? AND lock_token=?', [condoId, lockToken]);
   };
+  try {
+    const drainDeadline = Date.now() + 20_000;
+    while (Date.now() < drainDeadline) {
+      await tursoExecute(url, token, "DELETE FROM condo_write_leases WHERE condo_id=? AND expires_at<=CURRENT_TIMESTAMP", [condoId]);
+      const active = await tursoExecute(
+        url,
+        token,
+        'SELECT COUNT(*) FROM condo_write_leases WHERE condo_id=? AND expires_at>CURRENT_TIMESTAMP',
+        [condoId]
+      );
+      if (Number(active.rows[0]?.[0] || 0) === 0) {
+        let released = false;
+        return async () => {
+          if (released) return;
+          released = true;
+          await release();
+        };
+      }
+      await new Promise((resolve) => setTimeout(resolve, 750));
+    }
+    throw new Error('CONDO_WRITERS_BUSY_OR_LIFECYCLE_LOCKED');
+  } catch (error) {
+    await release().catch(() => undefined);
+    throw error;
+  }
 }
