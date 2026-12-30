@@ -6,7 +6,7 @@ import { signOutSession } from '@/lib/turso/session-client';
 import { sessionClient } from '@/lib/turso/connection';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Building2, ArrowRight, Loader2, ShieldCheck, Plus, RefreshCw, LogOut } from 'lucide-react';
+import { Building2, ArrowRight, ArrowLeft, Loader2, ShieldCheck, Plus, RefreshCw, LogOut } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 
 export default function SuperAdminCondosPage() {
@@ -108,16 +108,19 @@ export default function SuperAdminCondosPage() {
         <div>
           <div className="flex items-center gap-2 text-amber-500 mb-2">
             <ShieldCheck className="h-5 w-5" />
-            <span className="text-xs font-black uppercase tracking-[0.4em]">Directorio global</span>
+            <span className="text-xs font-black uppercase tracking-[0.4em]">Gestión de condominios</span>
           </div>
           <h1 className="text-4xl md:text-6xl font-black uppercase italic tracking-tighter">
             Condo<span className="text-amber-500">minios</span>
           </h1>
           <p className="text-muted-foreground font-bold uppercase text-xs tracking-widest mt-4">
-            Cada comunidad aislada en la base de datos en línea
+            Directorio operativo de comunidades · El Centro de Control concentra la gestión SaaS, planes, pagos, CRM y soporte.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => router.push('/super-admin')} className="font-black uppercase text-xs">
+            <ArrowLeft className="h-4 w-4 mr-2" />Volver al Centro de Control
+          </Button>
           <Button variant="outline" onClick={() => void load()} disabled={refreshing}>
             <RefreshCw className={'h-4 w-4 mr-2 ' + (refreshing ? 'animate-spin' : '')} />
             Actualizar
