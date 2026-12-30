@@ -152,7 +152,7 @@ export async function DELETE(request: Request) {
       [randomUUID(), session.userId, condoId, 'saas.condo.delete.requested', 'condo_registry', condoId]);
 
     // La API de Turso elimina solo el recurso dedicado validado por el aprovisionador.
-    await deleteCondoDatabase(databaseUrl);
+    await deleteCondoDatabase(databaseUrl, condoId);
 
     // Si esta limpieza falla, la petición puede repetirse: la eliminación física es idempotente.
     await tursoBatch(url, token, [
