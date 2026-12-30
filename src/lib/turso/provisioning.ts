@@ -49,7 +49,6 @@ function databaseName(condoId: string, displayName: string): string {
 export async function provisionCondoDatabase(input: { condoId: string; displayName: string }): Promise<{ condoId: string; databaseName: string }> {
   const condoId = input.condoId.trim();
   const displayName = input.displayName.trim();
-  if (!['active', 'suspended'].includes(input.restoreStatus)) throw new Error('Estado original del condominio inválido.');
   if (!condoId || condoId.length > 128) throw new Error('Identificador de condominio inválido.');
   if (!displayName || displayName.length > 120) throw new Error('Nombre de condominio inválido.');
 
