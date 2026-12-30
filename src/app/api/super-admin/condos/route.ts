@@ -119,7 +119,7 @@ export async function POST(request: Request) {
       }
     }
     const message = error instanceof Error ? error.message : '';
-    const status = message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : 500;
+    const status = message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : message === 'CONDO_WRITERS_BUSY_OR_LIFECYCLE_LOCKED' ? 409 : 500;
     return NextResponse.json({ error: status === 401 ? 'Debes iniciar sesión como superadministrador.' : status === 403 ? 'Origen no autorizado.' : 'No se pudo crear el condominio. Se intentó revertir el aprovisionamiento; revisa el directorio si quedó en estado fallido.' }, { status });
   }
 }
@@ -265,7 +265,7 @@ export async function DELETE(request: Request) {
     }
     const message = error instanceof Error ? error.message : '';
     const status = message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : 500;
-    return NextResponse.json({ error: status === 401 ? 'Debes iniciar sesión.' : status === 403 ? 'Origen no autorizado.' : 'No se pudo completar la eliminación segura del condominio. El estado se conserva bloqueado si no fue posible verificar la recuperación.' }, { status });
+    return NextResponse.json({ error: status === 401 ? 'Debes iniciar sesión.' : status === 403 ? 'Origen no autorizado.' : status === 409 ? 'El condominio tiene escrituras activas u otra operación de ciclo de vida. Inténtalo nuevamente.' : 'No se pudo completar la eliminación segura del condominio. El estado se conserva bloqueado si no fue posible verificar la recuperación.' }, { status });
   } finally {
     await releaseLifecycleLock?.().catch(() => undefined);
   }
