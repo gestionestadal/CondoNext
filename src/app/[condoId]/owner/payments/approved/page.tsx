@@ -48,6 +48,10 @@ interface ApprovedPayment {
     liquidatedConcepts?: LiquidatedConcept[];
 }
 
+const formatProperty = (property: any) =>
+    [property?.tower || property?.building || property?.street, property?.apartment || property?.house]
+        .filter(Boolean).join(' · ') || 'N/A';
+
 export default function ApprovedPaymentsPage() {
     const params = useParams();
     const router = useRouter();
@@ -192,9 +196,7 @@ export default function ApprovedPaymentsPage() {
                 }
             }
             
-            const propertyString = beneficiary?.street && beneficiary?.house 
-                ? `${beneficiary.street} - ${beneficiary.house}`
-                : (ownerData?.properties?.[0] ? `${ownerData.properties[0].street} - ${ownerData.properties[0].house}` : 'N/A');
+            const propertyString = formatProperty(beneficiary || ownerData?.properties?.[0]);
             
             const pDate = payment.paymentDate?.toDate?.() || (payment.paymentDate ? new Date(payment.paymentDate) : new Date());
             
@@ -300,9 +302,7 @@ export default function ApprovedPaymentsPage() {
                 }
             }
             
-            const propertyString = beneficiary?.street && beneficiary?.house 
-                ? `${beneficiary.street} - ${beneficiary.house}`
-                : (ownerData?.properties?.[0] ? `${ownerData.properties[0].street} - ${ownerData.properties[0].house}` : 'N/A');
+            const propertyString = formatProperty(beneficiary || ownerData?.properties?.[0]);
             
             const pDate = payment.paymentDate?.toDate?.() || (payment.paymentDate ? new Date(payment.paymentDate) : new Date());
             
