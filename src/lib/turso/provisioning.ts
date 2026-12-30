@@ -333,10 +333,6 @@ export async function migrateLegacyCondoDatabase(input: { condoId: string; displ
       },
     ]);
 
-    const verifiedSwitch = await tursoExecute(registry.url, registry.token,
-      'SELECT condo_id FROM condo_registry WHERE condo_id=? AND database_url=? LIMIT 1', [condoId, targetUrl]);
-    if (!verifiedSwitch.rows.length) throw new Error('No se pudo confirmar el cambio de conexión del condominio.');
-
     return { databaseName: name, documents: sourceRows.length };
   } catch (error) {
     // Nunca borrar el destino si el registro ya cambió a esa base.
