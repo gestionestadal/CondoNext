@@ -1,7 +1,7 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
 import { encryptDatabaseToken } from '@/lib/turso/crypto';
-import { tursoExecute } from '@/lib/turso/http';
+import { tursoExecute, tursoBatch } from '@/lib/turso/http';
 import { ensureTursoRegistrySchema, getTursoRegistryConfig } from '@/lib/turso/registry';
 
 interface PlatformDatabaseResponse {
@@ -177,5 +177,112 @@ export async function deleteCondoDatabase(databaseUrl: string, condoId: string):
     const body = await response.json().catch(() => ({}));
     const message = typeof body?.error === 'string' ? body.error : `HTTP ${response.status}`;
     throw new Error(`Turso no pudo eliminar la base del condominio: ${message}`);
+  }
+}
+
+
+/**
+ * Migra exclusivamente los documentos de un tenant heredado desde la base
+ * compartida hacia una base Turso nueva. El registro solo cambia después
+ * de copiar y verificar todos los documentos.
+ */
+export async function migrateLegacyCondoDatabase(input: { condoId: string; displayName: string }): Promise<{ databaseName: string; documents: number }> {
+  const condoId = input.condoId.trim();
+  const displayName = input.displayName.trim();
+  if (!condoId || condoId.length > 128) throw new Error('Identificador de condominio inválido.');
+  if (!displayName || displayName.length > 120) throw new Error('Nombre de condominio inválido.');
+
+  await ensureTursoRegistrySchema();
+  const registry = getTursoRegistryConfig();
+  const legacy = await tursoExecute(registry.url, registry.token,
+    'SELECT database_url,database_token FROM condo_registry WHERE condo_id=? LIMIT 1', [condoId]);
+  if (!legacy.rows.length || legacy.rows[0][0] !== 'shared-registry' || legacy.rows[0][1] !== 'shared-registry') {
+    throw new Error('El condominio no utiliza el almacenamiento compartido heredado.');
+  }
+
+  const sourceUrl = process.env.TURSO_DATABASE_URL?.trim() || registry.url;
+  const sourceToken = process.env.TURSO_AUTH_TOKEN?.trim() || registry.token;
+  if (!sourceUrl || !sourceToken) throw new Error('No se pudo resolver la base Turso compartida de origen.');
+
+  const name = databaseName(condoId, displayName);
+  const created = await platformRequest('/databases', {
+    method: 'POST',
+    body: JSON.stringify({ name, group: requiredEnv('TURSO_GROUP') }),
+  }) as PlatformDatabaseResponse;
+  const hostname = created.database?.Hostname ?? created.database?.hostname;
+  if (!hostname || !/^[a-z0-9.-]+$/i.test(hostname)) {
+    await platformRequest('/databases/' + encodeURIComponent(name), { method: 'DELETE' }).catch(() => undefined);
+    throw new Error('Turso devolvió un hostname inesperado para la base de destino.');
+  }
+  const targetUrl = 'libsql://' + hostname;
+  try {
+    const tokenResult = await platformRequest('/databases/' + encodeURIComponent(name) + '/auth/tokens?authorization=full-access', {
+      method: 'POST',
+    }) as PlatformDatabaseResponse;
+    if (!tokenResult.jwt) throw new Error('Turso no devolvió el token de la base de destino.');
+    const targetToken = tokenResult.jwt;
+
+    await tursoExecute(targetUrl, targetToken, [
+      'CREATE TABLE IF NOT EXISTS app_documents (',
+      'collection_name TEXT NOT NULL, document_id TEXT NOT NULL, document_json TEXT NOT NULL,',
+      'created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,',
+      'version INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(collection_name, document_id))'
+    ].join(' '));
+    await tursoExecute(targetUrl, targetToken, [
+      'CREATE TABLE IF NOT EXISTS processed_operations (',
+      'idempotency_key TEXT PRIMARY KEY, operation_id TEXT NOT NULL, outcome_json TEXT NOT NULL,',
+      'processed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)'
+    ].join(' '));
+
+    const scope = 'condominios/' + condoId + '/%';
+    const digest = (rows: unknown[][]) => {
+      const hash = createHash('sha256');
+      for (const row of rows) hash.update(JSON.stringify(row) + '\\n');
+      return hash.digest('hex');
+    };
+    const sourceRows: unknown[][] = [];
+    let offset = 0;
+    while (true) {
+      const page = await tursoExecute(sourceUrl, sourceToken,
+        "SELECT collection_name,document_id,document_json,created_at,updated_at,version FROM app_documents WHERE (collection_name='condominios' AND document_id=?) OR collection_name LIKE ? ORDER BY collection_name,document_id LIMIT 100 OFFSET ?",
+        [condoId, scope, offset]);
+      sourceRows.push(...page.rows);
+      if (page.rows.length < 100) break;
+      offset += page.rows.length;
+      if (offset > 1000000) throw new Error('La migración supera el límite de seguridad de documentos.');
+    }
+    if (!sourceRows.length) throw new Error('No se encontraron documentos del condominio en la base compartida; se canceló la migración.');
+
+    for (let start = 0; start < sourceRows.length; start += 50) {
+      const chunk = sourceRows.slice(start, start + 50);
+      await tursoBatch(targetUrl, targetToken, chunk.map(row => ({
+        sql: 'INSERT INTO app_documents(collection_name,document_id,document_json,created_at,updated_at,version) VALUES(?,?,?,?,?,?)',
+        args: [String(row[0]), String(row[1]), String(row[2]), String(row[3] ?? ''), String(row[4] ?? ''), Number(row[5] ?? 1)],
+      })));
+    }
+
+    const targetRows: unknown[][] = [];
+    offset = 0;
+    while (true) {
+      const page = await tursoExecute(targetUrl, targetToken,
+        "SELECT collection_name,document_id,document_json,created_at,updated_at,version FROM app_documents WHERE (collection_name='condominios' AND document_id=?) OR collection_name LIKE ? ORDER BY collection_name,document_id LIMIT 100 OFFSET ?",
+        [condoId, scope, offset]);
+      targetRows.push(...page.rows);
+      if (page.rows.length < 100) break;
+      offset += page.rows.length;
+    }
+    if (targetRows.length !== sourceRows.length || digest(targetRows) !== digest(sourceRows)) {
+      throw new Error('La verificación de integridad no coincide; el condominio permanece conectado a su base original.');
+    }
+
+    const switched = await tursoExecute(registry.url, registry.token,
+      "UPDATE condo_registry SET database_url=?,database_token=?,updated_at=CURRENT_TIMESTAMP WHERE condo_id=? AND database_url='shared-registry' AND database_token='shared-registry'",
+      [targetUrl, encryptDatabaseToken(targetToken), condoId]);
+    if (!switched.rowsAffected) throw new Error('El registro cambió durante la migración; no se cambió la conexión del condominio.');
+
+    return { databaseName: name, documents: sourceRows.length };
+  } catch (error) {
+    await platformRequest('/databases/' + encodeURIComponent(name), { method: 'DELETE' }).catch(() => undefined);
+    throw error;
   }
 }
