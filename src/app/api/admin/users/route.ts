@@ -70,8 +70,10 @@ export async function POST(request: Request) {
     if (!tenant) {
       return NextResponse.json({ error: 'No se encontró el condominio.' }, { status: 404 });
     }
-    await ensureTenantSchema(tenant);
+    // Adquirir el bloqueo antes de cualquier operación sobre la base tenant,
+    // incluida la preparación del esquema, para excluir migraciones/eliminaciones.
     releaseLease = await acquireCondoWriteLease(condoId);
+    await ensureTenantSchema(tenant);
 
     const userId = randomUUID();
     if (session.role === 'super-admin') {
