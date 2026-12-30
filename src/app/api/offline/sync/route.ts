@@ -277,6 +277,13 @@ export async function POST(request: Request) {
           // La intención debe persistir antes de aplicar la operación offline.
           await recordSupportAudit(session.userId, condoId, 'support.offline.' + op.action + '.attempt', op.entity, op.id);
         }
+        // Una migración puede bloquear el tenant después de resolver db al inicio
+        // de la solicitud. Revalidar justo antes del commit evita escribir en la
+        // base heredada cuando el bloqueo ya está activo.
+        const currentDb = await findCondoDatabase(condoId);
+        if (!currentDb || currentDb.databaseUrl !== db.databaseUrl) {
+          throw new Error('CONDO_MIGRATING');
+        }
         await tursoBatch(db.databaseUrl, db.databaseToken, statements);
         if (session.role === 'super-admin') {
           await recordSupportAudit(session.userId, condoId, 'support.offline.' + op.action, op.entity, op.id);
