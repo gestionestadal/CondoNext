@@ -10,6 +10,12 @@ export const dynamic = 'force-dynamic';
 
 const jsonError = (message: string, status = 400) => NextResponse.json({ error: message }, { status });
 
+async function recordPlatformAudit(url: string, token: string, userId: string, action: string, collection: string, documentId: string, condoId = 'platform') {
+  await tursoExecute(url, token,
+    'INSERT INTO support_audit_events(event_id,super_admin_user_id,condo_id,action,collection_name,document_id) VALUES(?,?,?,?,?,?)',
+    [randomUUID(), userId, condoId, action, collection, documentId]);
+}
+
 function sameOriginCheck(request: Request): void {
   const origin = request.headers.get('origin');
   const rawHost = request.headers.get('x-forwarded-host') || request.headers.get('host') || '';
@@ -82,6 +88,7 @@ export async function POST(request: Request) {
       if (!['USD','VES','EUR'].includes(currency)) return jsonError('Moneda no admitida.');
       const id = randomUUID();
       await tursoExecute(url, token, 'INSERT INTO saas_plans(plan_id,name,duration_months,price,currency,active) VALUES(?,?,?,?,?,1)', [id,name,duration,price,currency]);
+      await recordPlatformAudit(url, token, session.userId, 'saas.plan.created', 'saas_plans', id);
       return NextResponse.json({ ok: true, id }, { status: 201 });
     }
 
@@ -91,6 +98,7 @@ export async function POST(request: Request) {
       if (!planId) return jsonError('Plan inválido.');
       const result = await tursoExecute(url, token, 'UPDATE saas_plans SET active=?,updated_at=CURRENT_TIMESTAMP WHERE plan_id=?', [active,planId]);
       if (!result.rowsAffected) return jsonError('Plan no encontrado.',404);
+      await recordPlatformAudit(url, token, session.userId, 'saas.plan.toggled:' + (active ? 'active' : 'inactive'), 'saas_plans', planId);
       return NextResponse.json({ ok: true });
     }
 
@@ -122,7 +130,8 @@ export async function POST(request: Request) {
       await tursoBatch(url, token, [
         { sql: "UPDATE condo_subscriptions SET status='expired',updated_at=CURRENT_TIMESTAMP WHERE condo_id=? AND status='active'", args: [condoId] },
         { sql: "INSERT INTO condo_subscriptions(subscription_id,condo_id,plan_id,status,starts_at,ends_at,amount,currency,notes) VALUES(?,?,?,'active',?,?,?,?,?)", args: [subscriptionId,condoId,planId,startAt,endAt,amount,currency,notes || null] },
-        { sql: 'INSERT INTO subscription_payments(payment_id,condo_id,subscription_id,amount,currency,method,reference,paid_at,confirmed_by,notes) VALUES(?,?,?,?,?,?,?,?,?,?)', args: [paymentId,condoId,subscriptionId,amount,currency,method,reference || null,paidAt,session.email,notes || null] }
+        { sql: 'INSERT INTO subscription_payments(payment_id,condo_id,subscription_id,amount,currency,method,reference,paid_at,confirmed_by,notes) VALUES(?,?,?,?,?,?,?,?,?,?)', args: [paymentId,condoId,subscriptionId,amount,currency,method,reference || null,paidAt,session.email,notes || null] },
+        { sql: 'INSERT INTO support_audit_events(event_id,super_admin_user_id,condo_id,action,collection_name,document_id) VALUES(?,?,?,?,?,?)', args: [randomUUID(),session.userId,condoId,'saas.subscription.payment.confirmed','subscription_payments',paymentId] }
       ]);
       return NextResponse.json({ ok: true, subscriptionId, paymentId, endsAt: endAt }, { status: 201 });
     }
@@ -133,6 +142,7 @@ export async function POST(request: Request) {
       if (!subscriptionId || !['cancelled','expired'].includes(status)) return jsonError('Estado de suscripción inválido.');
       const result = await tursoExecute(url, token, 'UPDATE condo_subscriptions SET status=?,updated_at=CURRENT_TIMESTAMP WHERE subscription_id=?', [status,subscriptionId]);
       if (!result.rowsAffected) return jsonError('Suscripción no encontrada.',404);
+      await recordPlatformAudit(url, token, session.userId, 'saas.subscription.status:' + status, 'condo_subscriptions', subscriptionId);
       return NextResponse.json({ ok: true });
     }
 
@@ -142,6 +152,7 @@ export async function POST(request: Request) {
       if (!contactId || !['lead','contacted','proposal','customer','lost'].includes(stage)) return jsonError('Etapa CRM inválida.');
       const result = await tursoExecute(url, token, 'UPDATE crm_contacts SET stage=?,updated_at=CURRENT_TIMESTAMP WHERE contact_id=?', [stage,contactId]);
       if (!result.rowsAffected) return jsonError('Contacto no encontrado.',404);
+      await recordPlatformAudit(url, token, session.userId, 'saas.crm.contact.stage:' + stage, 'crm_contacts', contactId);
       return NextResponse.json({ ok: true });
     }
 
@@ -158,6 +169,7 @@ export async function POST(request: Request) {
       }
       const id = randomUUID();
       await tursoExecute(url, token, 'INSERT INTO support_tickets(ticket_id,condo_id,subject,description,priority,status) VALUES(?,?,?,?,?,\'open\')', [id,condoId || null,subject,description,priority]);
+      await recordPlatformAudit(url, token, session.userId, 'saas.support.ticket.created', 'support_tickets', id, condoId || 'platform');
       return NextResponse.json({ ok: true, id }, { status: 201 });
     }
 
@@ -167,6 +179,7 @@ export async function POST(request: Request) {
       if (!ticketId || !['open','in_progress','resolved','closed'].includes(status)) return jsonError('Estado de caso inválido.');
       const result = await tursoExecute(url, token, 'UPDATE support_tickets SET status=?,updated_at=CURRENT_TIMESTAMP WHERE ticket_id=?', [status,ticketId]);
       if (!result.rowsAffected) return jsonError('Caso no encontrado.',404);
+      await recordPlatformAudit(url, token, session.userId, 'saas.support.ticket.status:' + status, 'support_tickets', ticketId);
       return NextResponse.json({ ok: true });
     }
 
@@ -182,6 +195,7 @@ export async function POST(request: Request) {
       if (!['lead','contacted','proposal','customer','lost'].includes(stage)) return jsonError('Etapa CRM inválida.');
       const id = randomUUID();
       await tursoExecute(url, token, 'INSERT INTO crm_contacts(contact_id,name,email,phone,company,stage,notes) VALUES(?,?,?,?,?,?,?)', [id,name,email || null,phone || null,company || null,stage,notes || null]);
+      await recordPlatformAudit(url, token, session.userId, 'saas.crm.contact.created', 'crm_contacts', id);
       return NextResponse.json({ ok: true, id }, { status: 201 });
     }
 
