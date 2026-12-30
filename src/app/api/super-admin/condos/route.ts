@@ -87,7 +87,7 @@ export async function POST(request: Request) {
       ['condominios', condoId, JSON.stringify(condoDocument)]);
     await tursoExecute(db.databaseUrl, db.databaseToken,
       'INSERT INTO app_documents(collection_name,document_id,document_json) VALUES(?,?,?) ON CONFLICT(collection_name,document_id) DO UPDATE SET document_json=excluded.document_json,updated_at=CURRENT_TIMESTAMP',
-      ['condominios/' + condoId + '/config', 'mainSettings', JSON.stringify({ companyInfo: { name: displayName, logo: '' }, exchangeRates: initialRates, ...(bcvSyncMeta || {}), lastUpdated: now })]);
+      ['condominios/' + condoId + '/config', 'mainSettings', JSON.stringify({ companyInfo: { name: displayName, logo: '' }, exchangeRates: initialRates, propertyStructure: { type: 'streets-houses', hasTowers: false, towers: [], buildings: [] }, ...(bcvSyncMeta || {}), lastUpdated: now })]);
 
     return NextResponse.json({ ok: true, condoId, databaseName, adminEmail, registrationKey }, { status: 201 });
   } catch (error) {
