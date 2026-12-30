@@ -19,6 +19,7 @@ async function ensureLeaseSchema(): Promise<void> {
       await tursoExecute(url, token, `CREATE TABLE IF NOT EXISTS condo_lifecycle_locks (
         condo_id TEXT PRIMARY KEY,
         lock_token TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
       )`);
     })().catch((error) => {
@@ -46,7 +47,7 @@ export async function acquireCondoWriteLease(condoId: string): Promise<() => Pro
     `INSERT INTO condo_write_leases(lease_id,condo_id,expires_at)
      SELECT ?,?,datetime('now','+${LEASE_TTL_MINUTES} minutes')
      WHERE EXISTS(SELECT 1 FROM condo_registry WHERE condo_id=? AND status='active')
-       AND NOT EXISTS(SELECT 1 FROM condo_lifecycle_locks WHERE condo_id=?)`,
+       AND NOT EXISTS(SELECT 1 FROM condo_lifecycle_locks WHERE condo_id=? AND expires_at>CURRENT_TIMESTAMP)`,
     [leaseId, condoId, condoId, condoId]
   );
   if (inserted.rowsAffected !== 1) throw new Error('CONDO_LIFECYCLE_LOCKED');
@@ -67,15 +68,16 @@ export async function acquireCondoLifecycleLock(condoId: string): Promise<() => 
   await ensureLeaseSchema();
   const { url, token } = getTursoRegistryConfig();
   await tursoExecute(url, token, "DELETE FROM condo_write_leases WHERE condo_id=? AND expires_at<=CURRENT_TIMESTAMP", [condoId]);
+  await tursoExecute(url, token, "DELETE FROM condo_lifecycle_locks WHERE condo_id=? AND expires_at<=CURRENT_TIMESTAMP", [condoId]);
   const lockToken = randomUUID();
   const inserted = await tursoExecute(
     url,
     token,
-    `INSERT INTO condo_lifecycle_locks(condo_id,lock_token)
-     SELECT ?,?
+    `INSERT INTO condo_lifecycle_locks(condo_id,lock_token,expires_at)
+     SELECT ?,?,datetime('now','+10 minutes')
      WHERE EXISTS(SELECT 1 FROM condo_registry WHERE condo_id=? AND status IN ('active','suspended'))
        AND NOT EXISTS(SELECT 1 FROM condo_write_leases WHERE condo_id=? AND expires_at>CURRENT_TIMESTAMP)
-       AND NOT EXISTS(SELECT 1 FROM condo_lifecycle_locks WHERE condo_id=?)`,
+       AND NOT EXISTS(SELECT 1 FROM condo_lifecycle_locks WHERE condo_id=? AND expires_at>CURRENT_TIMESTAMP)`,
     [condoId, lockToken, condoId, condoId, condoId]
   );
   if (inserted.rowsAffected !== 1) throw new Error('CONDO_WRITERS_BUSY_OR_LIFECYCLE_LOCKED');
