@@ -473,7 +473,7 @@ export default function OwnerDashboardPage() {
                                 {ownerData?.properties && ownerData.properties.length > 0 ? (
                                     ownerData.properties.map((prop: any, idx: number) => (
                                         <Badge key={idx} className="bg-gradient-to-r from-primary/20 to-primary/10 text-white border-none font-black text-[9px] py-1 px-3">
-                                            <Home className="h-3 w-3 mr-1" /> {prop.street} - {prop.house}
+                                            <Home className="h-3 w-3 mr-1" /> {[prop.tower || prop.building || prop.street, prop.apartment || prop.house].filter(Boolean).join(' · ') || 'Sin ubicación'}
                                         </Badge>
                                     ))
                                 ) : (
