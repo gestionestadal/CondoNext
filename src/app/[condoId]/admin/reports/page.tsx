@@ -37,10 +37,12 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 
+type Property = { street?: string; house?: string; tower?: string; building?: string; apartment?: string; };
+
 type Owner = {
     id: string;
     name: string;
-    properties: { street: string, house: string }[];
+    properties: Property[];
     email?: string;
     balance: number;
     role: 'propietario' | 'administrador';
@@ -51,7 +53,7 @@ type Payment = {
   paymentDate: Timestamp;
   totalAmount: number;
   exchangeRate?: number;
-  beneficiaries: { ownerId: string; street?: string; house?: string; amount: number;}[];
+  beneficiaries: { ownerId: string; street?: string; house?: string; tower?: string; building?: string; apartment?: string; amount: number;}[];
   status: 'aprobado' | 'pendiente' | 'rechazado';
   reportedBy: string;
   reference?: string;
@@ -75,7 +77,7 @@ type Debt = {
     paymentId?: string;
     paymentDate?: Timestamp;
     paidAmountUSD?: number;
-    property: { street: string, house: string };
+    property: Property;
 };
 
 type CompanyInfo = {
@@ -133,22 +135,18 @@ const formatToTwoDecimals = (num: number) => {
 };
 
 
-const getSortKeys = (owner: { properties: string }) => {
-    let street = 'N/A', house = 'N/A';
-    if (owner.properties) {
-        const firstProp = owner.properties.split(',')[0] || '';
-        const parts = firstProp.split('-');
-        if (parts.length >= 2) {
-            street = parts[0].trim();
-            house = parts[1].trim();
-        } else {
-            street = firstProp.trim();
-        }
-    }
+const formatProperty = (property: Property, structure: { type: string }) =>
+    (structure.type === 'buildings-apartments'
+        ? [property.tower || property.building, property.apartment || property.house]
+        : [property.street, property.house]).filter(Boolean).join(' · ') || 'Sin ubicación';
 
-    // Extraer solo números usando regex para garantizar orden numérico correcto
-    const streetNum = parseInt(street.match(/\d+/)?.[0] || '99999');
-    const houseNum = parseInt(house.match(/\d+/)?.[0] || '99999');
+const getSortKeys = (owner: { properties: string }) => {
+    const firstProp = owner.properties ? owner.properties.split(',')[0] || '' : '';
+    const parts = firstProp.split(' · ');
+    const location = parts[0] || 'N/A';
+    const unit = parts[1] || 'N/A';
+    const streetNum = parseInt(location.match(/\d+/)?.[0] || '99999');
+    const houseNum = parseInt(unit.match(/\d+/)?.[0] || '99999');
     return { streetNum, houseNum };
 };
 
@@ -160,12 +158,13 @@ const buildIntegralReportData = (
     allDebts: Debt[],
     allPayments: Payment[],
     allHistoricalPayments: HistoricalPayment[],
-    dateRange: { from?: Date; to?: Date }
+    dateRange: { from?: Date; to?: Date },
+    propertyStructure: { type: string }
 ): IntegralReportRow[] => {
     const sortedOwners = [...owners]
         .filter(owner => owner.role === 'propietario')
         .map(owner => {
-            const propertiesString = (owner.properties || []).map(p => `${p.street}-${p.house}`).join(', ');
+            const propertiesString = (owner.properties || []).map(p => formatProperty(p, propertyStructure)).join(', ');
             const sortKeys = getSortKeys({ properties: propertiesString });
             return { ...owner, sortKeys };
         })
@@ -282,7 +281,7 @@ const buildIntegralReportData = (
         return {
             ownerId: owner.id,
             name: owner.name,
-            properties: (owner.properties || []).map(p => `${p.street}-${p.house}`).join(', '),
+            properties: (owner.properties || []).map(p => formatProperty(p, propertyStructure)).join(', '),
             lastPaymentDate,
             paidAmount: totalPaid,
             avgRate,
@@ -367,6 +366,7 @@ export default function ReportsPage() {
     const [companyInfo, setCompanyInfo] = useState<CompanyInfo | null>(null);
     const [activeRate, setActiveRate] = useState(0);
     const [condoFee, setCondoFee] = useState(0);
+    const [propertyStructure, setPropertyStructure] = useState<{ type: string }>({ type: 'streets-houses' });
 
     // New state for saved integral reports
     const [savedIntegralReports, setSavedIntegralReports] = useState<SavedIntegralReport[]>([]);
@@ -438,7 +438,8 @@ export default function ReportsPage() {
             let rate = 0;
             if (settingsSnap.exists()){
                  const settings = settingsSnap.data();
-                 setCompanyInfo(settings.companyInfo as CompanyInfo);
+                 setPropertyStructure({ type: settings.propertyStructure?.type || 'streets-houses' });
+                  setCompanyInfo(settings.companyInfo as CompanyInfo);
                  setCondoFee(settings.condoFee || 0);
                  const rates = settings.exchangeRates || [];
                  const activeRateObj = rates.find((r: any) => r.active);
@@ -493,7 +494,7 @@ export default function ReportsPage() {
                     delinquentData.push({
                         id: ownerId,
                         name: owner.name,
-                        properties: (owner.properties || []).map((p: any) => `${p.street} - ${p.house}`).join(', '),
+                        properties: (owner.properties || []).map((p: any) => formatProperty(p, propertyStructure)).join(', '),
                         debtAmountUSD: debtInfo.totalUSD,
                         monthsOwed: debtInfo.uniqueMonths.size,
                     });
@@ -509,7 +510,7 @@ export default function ReportsPage() {
                 const ownerData = {
                     id: owner.id,
                     name: owner.name,
-                    properties: (owner.properties || []).map(p => `${p.street} - ${p.house}`).join(', '),
+                    properties: (owner.properties || []).map(p => formatProperty(p, propertyStructure)).join(', '),
                     balance: owner.balance,
                 };
                  const sortKeys = getSortKeys(ownerData);
@@ -545,7 +546,8 @@ export default function ReportsPage() {
             allDebts,
             allPayments,
             allHistoricalPayments,
-            integralDateRange
+            integralDateRange,
+            propertyStructure
         );
 
         return data.filter(row => {
@@ -553,14 +555,14 @@ export default function ReportsPage() {
             const ownerNameMatch = !integralOwnerFilter || (row.name && row.name.toLowerCase().includes(integralOwnerFilter.toLowerCase()));
             return statusMatch && ownerNameMatch;
         });
-    }, [owners, allDebts, allPayments, allHistoricalPayments, integralDateRange, integralOwnerFilter, integralStatusFilter]);
+    }, [owners, allDebts, allPayments, allHistoricalPayments, integralDateRange, integralOwnerFilter, integralStatusFilter, propertyStructure]);
     
     // --- Last Paid Report Logic ---
     const lastPaidReportData = useMemo<LastPaidReportRow[]>(() => {
         const sortedOwners = [...owners]
             .filter(owner => owner.role === 'propietario')
             .map(owner => {
-                const propertiesString = (owner.properties || []).map(p => `${p.street}-${p.house}`).join(', ');
+                const propertiesString = (owner.properties || []).map(p => formatProperty(p, propertyStructure)).join(', ');
                 const sortKeys = getSortKeys({ properties: propertiesString });
                 return { ...owner, sortKeys, propertiesString };
             })
@@ -651,7 +653,7 @@ export default function ReportsPage() {
             .map(payment => {
                 const ownerId = payment.beneficiaries[0]?.ownerId;
                 const owner = ownersMap.get(ownerId);
-                const properties = (owner?.properties || []).map(p => `${p.street}-${p.house}`).join(', ');
+                const properties = (owner?.properties || []).map(p => formatProperty(p, propertyStructure)).join(', ');
 
                 const paidDebts = allDebts.filter(debt => debt.paymentId === payment.id && debt.ownerId === ownerId)
                                           .sort((a,b) => a.year - b.year || a.month - b.month);
@@ -1626,7 +1628,7 @@ export default function ReportsPage() {
                                         {filteredIndividualOwners.map(owner => (
                                             <div key={owner.id} onClick={() => handleSelectIndividual(owner)} className="p-3 hover:bg-muted cursor-pointer border-b last:border-b-0">
                                                 <p className="font-medium">{owner.name}</p>
-                                                <p className="text-sm text-muted-foreground">{(owner.properties || []).map(p => `${p.street} - ${p.house}`).join(', ')}</p>
+                                                <p className="text-sm text-muted-foreground">{(owner.properties || []).map(p => formatProperty(p, propertyStructure)).join(', ')}</p>
                                             </div>
                                         ))}
                                     </ScrollArea>
@@ -1749,7 +1751,7 @@ export default function ReportsPage() {
                                         {filteredStatementOwners.map(owner => (
                                             <div key={owner.id} onClick={() => handleSelectStatementOwner(owner)} className="p-3 hover:bg-muted cursor-pointer border-b last:border-b-0">
                                                 <p className="font-medium">{owner.name}</p>
-                                                <p className="text-sm text-muted-foreground">{(owner.properties || []).map(p => `${p.street} - ${p.house}`).join(', ')}</p>
+                                                <p className="text-sm text-muted-foreground">{(owner.properties || []).map(p => formatProperty(p, propertyStructure)).join(', ')}</p>
                                             </div>
                                         ))}
                                     </ScrollArea>
