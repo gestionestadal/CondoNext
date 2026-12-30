@@ -17,17 +17,23 @@ type Property = {
 type Owner = { id: string; name?: string; displayName?: string; role?: string; properties?: Property[] };
 type Debt = {
   id: string; ownerId?: string; property?: Property; year?: number; month?: number;
-  amountUSD?: number; paidAmountUSD?: number; status?: string; description?: string;
+  amountUSD?: number; paidAmountUSD?: number; pendingUSD?: number; status?: string; description?: string; createdAt?: any; street?: string; house?: string; tower?: string; building?: string; apartment?: string;
 };
 type Row = { key: string; location: string; unit: string; owner: string; ownerId: string; amount: number; months: number; oldest: number; periods: string[]; aging: { one: number; twoThree: number; fourSix: number; overSix: number } };
 
 const money = (value: number) => new Intl.NumberFormat('es-VE', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(value);
 const months = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 
-function ageMonths(year?: number, month?: number) {
-  if (!year || !month || month < 1 || month > 12) return 0;
+function ageMonths(year?: number, month?: number, createdAt?: any) {
+  let start: Date | null = null;
+  if (year && month && month >= 1 && month <= 12) start = new Date(year, month - 1, 1);
+  else if (createdAt) {
+    const value = typeof createdAt?.toDate === 'function' ? createdAt.toDate() : new Date(createdAt);
+    if (!Number.isNaN(value.getTime())) start = new Date(value.getFullYear(), value.getMonth(), 1);
+  }
+  if (!start) return 0;
   const now = new Date();
-  return Math.max(0, (now.getFullYear() - year) * 12 + now.getMonth() + 1 - month);
+  return Math.max(0, (now.getFullYear() - start.getFullYear()) * 12 + now.getMonth() - start.getMonth());
 }
 
 export default function MorosidadPage() {
@@ -48,9 +54,10 @@ export default function MorosidadPage() {
     setError('');
     try {
       const ownersCollection = activeCondoId === 'condo_01' ? 'owners' : 'propietarios';
-      const [ownersSnapshot, debtsSnapshot, settingsSnapshot] = await Promise.all([
+      const [ownersSnapshot, debtsSnapshot, extraordinarySnapshot, settingsSnapshot] = await Promise.all([
         getDocs(collection(db, 'condominios', activeCondoId, ownersCollection)),
         getDocs(collection(db, 'condominios', activeCondoId, 'debts')),
+        getDocs(collection(db, 'condominios', activeCondoId, 'owner_extraordinary_debts')),
         getDoc(doc(db, 'condominios', activeCondoId, 'config', 'mainSettings')),
       ]);
       const owners = new Map<string, Owner>();
@@ -69,24 +76,41 @@ export default function MorosidadPage() {
       setStructure(nextStructure);
 
       const grouped = new Map<string, Row>();
-      debtsSnapshot.forEach((item: any) => {
-        const debt = { id: item.id, ...item.data() } as Debt;
+      const allDebtDocs = [
+        ...debtsSnapshot.docs.map((item: any) => ({ id: item.id, data: item.data(), extraordinary: false })),
+        ...extraordinarySnapshot.docs.map((item: any) => ({ id: item.id, data: item.data(), extraordinary: true })),
+      ];
+      allDebtDocs.forEach(({ id, data, extraordinary }) => {
+        const debt = { id, ...data } as Debt;
         const status = String(debt.status || '').toLowerCase();
         if (status === 'paid' || status === 'pagada') return;
-        const amount = Math.max(0, Number(debt.amountUSD || 0) - Number(debt.paidAmountUSD || 0));
+        const amount = debt.pendingUSD !== undefined
+          ? Math.max(0, Number(debt.pendingUSD || 0))
+          : Math.max(0, Number(debt.amountUSD || 0) - Number(debt.paidAmountUSD || 0));
         if (!Number.isFinite(amount) || amount <= 0) return;
         const owner = debt.ownerId ? owners.get(debt.ownerId) : undefined;
-        const property = debt.property || owner?.properties?.[0] || {};
+        const rawProperty = debt.property && typeof debt.property === 'object' ? debt.property : {};
+        const property: Property = {
+          ...rawProperty,
+          street: rawProperty.street || debt.street,
+          house: rawProperty.house || debt.house,
+          tower: rawProperty.tower || debt.tower,
+          building: rawProperty.building || debt.building,
+          apartment: rawProperty.apartment || debt.apartment,
+        };
+        const resolvedProperty = Object.values(property).some(value => Boolean(value)) ? property : (owner?.properties?.[0] || {});
         const isBuilding = nextStructure.type === 'buildings-apartments';
         const location = isBuilding
-          ? String(property.tower || property.towerName || property.building || property.buildingName || 'Sin edificio/torre')
-          : String(property.street || 'Sin calle');
+          ? String(resolvedProperty.tower || resolvedProperty.towerName || resolvedProperty.building || resolvedProperty.buildingName || 'Sin edificio/torre')
+          : String(resolvedProperty.street || 'Sin calle');
         const unit = isBuilding
-          ? String(property.apartment || property.unit || property.house || 'Sin apartamento')
-          : String(property.house || 'Sin casa');
+          ? String(resolvedProperty.apartment || resolvedProperty.unit || resolvedProperty.house || 'Sin apartamento')
+          : String(resolvedProperty.house || 'Sin casa');
         const key = [location, unit, debt.ownerId || 'sin-propietario'].join('|');
-        const age = ageMonths(debt.year, debt.month);
-        const period = debt.month && debt.year ? months[debt.month - 1] + ' ' + debt.year : 'Período sin identificar';
+        const age = ageMonths(debt.year, debt.month, debt.createdAt);
+        const period = debt.month && debt.year
+          ? months[debt.month - 1] + ' ' + debt.year
+          : String(debt.description || (extraordinary ? 'Cuota extraordinaria' : 'Cargo pendiente'));
         const current = grouped.get(key) || {
           key, location, unit, owner: owner?.name || owner?.displayName || 'Propietario sin nombre',
           ownerId: debt.ownerId || '', amount: 0, months: 0, oldest: 0, periods: [], aging: { one: 0, twoThree: 0, fourSix: 0, overSix: 0 }
