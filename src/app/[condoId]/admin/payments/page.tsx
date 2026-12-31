@@ -554,7 +554,12 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                 setSelectedPayment(null);
             } catch (error: any) { 
                 console.error(error);
-                toast({ variant: 'destructive', title: "Error en proceso", description: error.message }); 
+                const errorDescription = error.message === 'PAYMENT_NOT_PENDING'
+                    ? 'Este pago ya fue procesado o dejó de estar pendiente. Actualiza la bandeja.'
+                    : error.message === 'PAYMENT_DATA_CHANGED_RETRY'
+                        ? 'Las deudas cambiaron mientras se aprobaba el pago. Actualiza la bandeja e inténtalo nuevamente.'
+                        : error.message;
+                toast({ variant: 'destructive', title: "Error en proceso", description: errorDescription }); 
             } finally { setIsVerifying(false); }
         });
     };
