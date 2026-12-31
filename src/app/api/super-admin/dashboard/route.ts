@@ -111,28 +111,50 @@ export async function POST(request: Request) {
       const reference = String(body.reference || '').trim().slice(0,120);
       const notes = String(body.notes || '').trim().slice(0,1000);
       const paidAt = String(body.paidAt || new Date().toISOString().slice(0,10));
+      const parsedPaidAt = new Date(paidAt + 'T00:00:00.000Z');
       if (!condoId || !planId || !Number.isFinite(amount) || amount <= 0 || amount > 100000000 || !method || method.length > 80) return jsonError('Completa condominio, plan, monto y método de pago.');
       if (!['USD','VES','EUR'].includes(currency)) return jsonError('Moneda no admitida.');
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(paidAt) || Number.isNaN(Date.parse(paidAt+'T00:00:00Z'))) return jsonError('Fecha de pago inválida.');
-      const condo = await tursoExecute(url, token, 'SELECT display_name FROM condo_registry WHERE condo_id=? AND status=\'active\' LIMIT 1',[condoId]);
+      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(paidAt) || Number.isNaN(parsedPaidAt.getTime()) || parsedPaidAt.toISOString().slice(0,10) !== paidAt) return jsonError('Fecha de pago inválida.');
+      const condo = await tursoExecute(url, token, 'SELECT display_name FROM condo_registry WHERE condo_id=? AND status=\\'active\\' LIMIT 1',[condoId]);
       if (!condo.rows.length) return jsonError('El condominio no existe o está suspendido.');
       const plan = await tursoExecute(url, token, 'SELECT name,duration_months FROM saas_plans WHERE plan_id=? AND active=1 LIMIT 1',[planId]);
       if (!plan.rows.length) return jsonError('El plan no existe o está inactivo.');
       const months = Number(plan.rows[0][1]);
-      const currentSubscription = await tursoExecute(url, token, "SELECT ends_at FROM condo_subscriptions WHERE condo_id=? AND status='active' ORDER BY ends_at DESC LIMIT 1", [condoId]);
-      const currentEnd = currentSubscription.rows[0]?.[0] ? String(currentSubscription.rows[0][0]).slice(0,10) : '';
-      const startAt = currentEnd && currentEnd > paidAt ? currentEnd : paidAt;
-      const end = new Date(startAt+'T00:00:00.000Z');
-      end.setUTCMonth(end.getUTCMonth()+months);
-      const endAt = end.toISOString().slice(0,10);
       const subscriptionId = randomUUID();
       const paymentId = randomUUID();
+
+      // La renovación se calcula dentro del mismo batch transaccional que
+      // vence la suscripción anterior e inserta la nueva. Así dos confirmaciones
+      // concurrentes no pueden basarse en la misma fecha anterior ni dejar dos
+      // suscripciones activas. El día se limita al último día del mes destino.
       await tursoBatch(url, token, [
         { sql: "UPDATE condo_subscriptions SET status='expired',updated_at=CURRENT_TIMESTAMP WHERE condo_id=? AND status='active'", args: [condoId] },
-        { sql: "INSERT INTO condo_subscriptions(subscription_id,condo_id,plan_id,status,starts_at,ends_at,amount,currency,notes) VALUES(?,?,?,'active',?,?,?,?,?)", args: [subscriptionId,condoId,planId,startAt,endAt,amount,currency,notes || null] },
+        {
+          sql: `WITH previous AS (
+            SELECT CASE WHEN MAX(ends_at)>? THEN MAX(ends_at) ELSE ? END AS starts_at
+            FROM condo_subscriptions WHERE condo_id=? AND ends_at>?
+          ), target AS (
+            SELECT starts_at,
+              date(starts_at,'start of month',printf('+%d months',?)) AS target_month
+            FROM previous
+          )
+          INSERT INTO condo_subscriptions(subscription_id,condo_id,plan_id,status,starts_at,ends_at,amount,currency,notes)
+          SELECT ?,?,?, 'active', starts_at,
+            date(target_month,printf('+%d days',
+              min(CAST(strftime('%d',starts_at) AS INTEGER),
+                  CAST(strftime('%d',date(target_month,'+1 month','-1 day')) AS INTEGER))-1)),
+            ?,?,?
+          FROM target`,
+          args: [paidAt,paidAt,condoId,paidAt,months,subscriptionId,condoId,planId,amount,currency,notes || null]
+        },
         { sql: 'INSERT INTO subscription_payments(payment_id,condo_id,subscription_id,amount,currency,method,reference,paid_at,confirmed_by,notes) VALUES(?,?,?,?,?,?,?,?,?,?)', args: [paymentId,condoId,subscriptionId,amount,currency,method,reference || null,paidAt,session.email,notes || null] },
         { sql: 'INSERT INTO support_audit_events(event_id,super_admin_user_id,condo_id,action,collection_name,document_id) VALUES(?,?,?,?,?,?)', args: [randomUUID(),session.userId,condoId,'saas.subscription.payment.confirmed','subscription_payments',paymentId] }
       ]);
+      const savedSubscription = await tursoExecute(url, token,
+        'SELECT ends_at FROM condo_subscriptions WHERE subscription_id=? AND condo_id=? LIMIT 1',
+        [subscriptionId,condoId]);
+      if (!savedSubscription.rows.length) throw new Error('La renovación se registró, pero no se pudo confirmar su fecha de vencimiento.');
+      const endAt = String(savedSubscription.rows[0][0]).slice(0,10);
       return NextResponse.json({ ok: true, subscriptionId, paymentId, endsAt: endAt }, { status: 201 });
     }
 
