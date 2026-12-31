@@ -153,9 +153,7 @@ export async function startSupportContext(condoId: string): Promise<void> {
   });
 }
 
-export async function getSupportContext(): Promise<EfasSupportContext | null> {
-  const session = await getSession();
-  if (!session || session.role !== 'super-admin') return null;
+async function readSignedSupportContext(session: EfasSession): Promise<EfasSupportContext | null> {
   const jar = await cookies();
   const raw = jar.get(SUPPORT_COOKIE_NAME)?.value;
   if (!raw) return null;
@@ -168,19 +166,28 @@ export async function getSupportContext(): Promise<EfasSupportContext | null> {
   if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return null;
   try {
     const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as EfasSupportContext;
-    if (parsed.userId !== session.userId || !parsed.condoId || !parsed.exp || parsed.exp <= Math.floor(Date.now() / 1000)) return null;
-    const { findCondoDatabase } = await import('@/lib/turso/registry');
-    const db = await findCondoDatabase(parsed.condoId);
-    if (!db) return null;
+    if (parsed.userId !== session.userId || !parsed.condoId || !Number.isSafeInteger(parsed.exp)) return null;
     return parsed;
   } catch { return null; }
+}
+
+export async function getSupportContext(): Promise<EfasSupportContext | null> {
+  const session = await getSession();
+  if (!session || session.role !== 'super-admin') return null;
+  const parsed = await readSignedSupportContext(session);
+  if (!parsed || parsed.exp <= Math.floor(Date.now() / 1000)) return null;
+  const { findCondoDatabase } = await import('@/lib/turso/registry');
+  const db = await findCondoDatabase(parsed.condoId);
+  if (!db) return null;
+  return parsed;
 }
 
 export async function endSupportContext(): Promise<void> {
   const session = await getSession();
   if (!session || session.role !== 'super-admin') throw new Error('FORBIDDEN');
-  const context = await getSupportContext();
-  // Registrar el cierre antes de borrar el contexto evita cierres sin constancia.
+  // La firma basta para auditar el cierre aunque el condominio ya haya sido
+  // eliminado, suspendido o su base ya no pueda resolverse.
+  const context = await readSignedSupportContext(session);
   if (context) await recordSupportAudit(session.userId, context.condoId, 'support.end');
   const jar = await cookies();
   jar.set(SUPPORT_COOKIE_NAME, '', {
