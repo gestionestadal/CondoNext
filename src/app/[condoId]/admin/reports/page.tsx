@@ -256,8 +256,9 @@ const buildIntegralReportData = (
             }
         }
 
-        const fromDate = dateRange.from;
-        const toDate = dateRange.to;
+        // Clonar las fechas para no mutar directamente los objetos del estado React.
+        const fromDate = dateRange.from ? new Date(dateRange.from) : undefined;
+        const toDate = dateRange.to ? new Date(dateRange.to) : undefined;
         if (fromDate) fromDate.setHours(0, 0, 0, 0);
         if (toDate) toDate.setHours(23, 59, 59, 999);
 
@@ -270,8 +271,22 @@ const buildIntegralReportData = (
             return true;
         });
         
-        const totalPaid = ownerPayments.reduce((sum, p) => sum + p.totalAmount, 0);
-        const totalRateWeight = ownerPayments.reduce((sum, p) => sum + ((p.exchangeRate || 0) * p.totalAmount), 0);
+        // Cada pago puede distribuirse entre varios propietarios. Para el reporte
+        // individual se suma únicamente la parte asignada a este propietario,
+        // incluso si tiene varias propiedades/beneficiarios en el mismo pago.
+        const ownerPaymentAmounts = ownerPayments.map(payment => ({
+            payment,
+            amount: (payment.beneficiaries || [])
+                .filter(beneficiary => beneficiary.ownerId === owner.id)
+                .reduce((sum, beneficiary) => {
+                    const amount = Number(beneficiary.amount);
+                    return sum + (Number.isFinite(amount) ? amount : 0);
+                }, 0)
+        })).filter(item => item.amount > 0);
+        const totalPaid = ownerPaymentAmounts.reduce((sum, item) => sum + item.amount, 0);
+        const totalRateWeight = ownerPaymentAmounts.reduce(
+            (sum, item) => sum + ((item.payment.exchangeRate || 0) * item.amount), 0
+        );
         const avgRate = totalPaid > 0 ? totalRateWeight / totalPaid : 0;
         
         let lastPaymentDate = '';
