@@ -114,8 +114,8 @@ export async function POST(request: Request) {
       const parsedPaidAt = new Date(paidAt + 'T00:00:00.000Z');
       if (!condoId || !planId || !Number.isFinite(amount) || amount <= 0 || amount > 100000000 || !method || method.length > 80) return jsonError('Completa condominio, plan, monto y método de pago.');
       if (!['USD','VES','EUR'].includes(currency)) return jsonError('Moneda no admitida.');
-      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(paidAt) || Number.isNaN(parsedPaidAt.getTime()) || parsedPaidAt.toISOString().slice(0,10) !== paidAt) return jsonError('Fecha de pago inválida.');
-      const condo = await tursoExecute(url, token, 'SELECT display_name FROM condo_registry WHERE condo_id=? AND status=\\'active\\' LIMIT 1',[condoId]);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(paidAt) || Number.isNaN(parsedPaidAt.getTime()) || parsedPaidAt.toISOString().slice(0,10) !== paidAt) return jsonError('Fecha de pago inválida.');
+      const condo = await tursoExecute(url, token, 'SELECT display_name FROM condo_registry WHERE condo_id=? AND status=\'active\' LIMIT 1',[condoId]);
       if (!condo.rows.length) return jsonError('El condominio no existe o está suspendido.');
       const plan = await tursoExecute(url, token, 'SELECT name,duration_months FROM saas_plans WHERE plan_id=? AND active=1 LIMIT 1',[planId]);
       if (!plan.rows.length) return jsonError('El plan no existe o está inactivo.');
