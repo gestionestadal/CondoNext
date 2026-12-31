@@ -128,11 +128,10 @@ export async function POST(request: Request) {
       // concurrentes no pueden basarse en la misma fecha anterior ni dejar dos
       // suscripciones activas. El día se limita al último día del mes destino.
       await tursoBatch(url, token, [
-        { sql: "UPDATE condo_subscriptions SET status='expired',updated_at=CURRENT_TIMESTAMP WHERE condo_id=? AND status='active'", args: [condoId] },
         {
           sql: `WITH previous AS (
             SELECT CASE WHEN MAX(ends_at)>? THEN MAX(ends_at) ELSE ? END AS starts_at
-            FROM condo_subscriptions WHERE condo_id=? AND ends_at>?
+            FROM condo_subscriptions WHERE condo_id=? AND status='active' AND ends_at>?
           ), target AS (
             SELECT starts_at,
               date(starts_at,'start of month',printf('+%d months',?)) AS target_month
@@ -147,6 +146,7 @@ export async function POST(request: Request) {
           FROM target`,
           args: [paidAt,paidAt,condoId,paidAt,months,subscriptionId,condoId,planId,amount,currency,notes || null]
         },
+        { sql: "UPDATE condo_subscriptions SET status='expired',updated_at=CURRENT_TIMESTAMP WHERE condo_id=? AND status='active' AND subscription_id<>?", args: [condoId,subscriptionId] },
         { sql: 'INSERT INTO subscription_payments(payment_id,condo_id,subscription_id,amount,currency,method,reference,paid_at,confirmed_by,notes) VALUES(?,?,?,?,?,?,?,?,?,?)', args: [paymentId,condoId,subscriptionId,amount,currency,method,reference || null,paidAt,session.email,notes || null] },
         { sql: 'INSERT INTO support_audit_events(event_id,super_admin_user_id,condo_id,action,collection_name,document_id) VALUES(?,?,?,?,?,?)', args: [randomUUID(),session.userId,condoId,'saas.subscription.payment.confirmed','subscription_payments',paymentId] }
       ]);
