@@ -816,7 +816,7 @@ export default function ReportsPage() {
             const paymentsData = (await getDocs(collection(db, 'condominios', activeCondoId, 'payments'))).docs.map(d => ({ id: d.id, ...d.data() } as Payment));
             const historicalData = (await getDocs(collection(db, 'condominios', activeCondoId, 'historical_payments'))).docs.map(d => d.data() as HistoricalPayment);
             
-            const dataToSave = buildIntegralReportData(ownersData, debtsData, paymentsData, historicalData, integralDateRange);
+            const dataToSave = buildIntegralReportData(ownersData, debtsData, paymentsData, historicalData, integralDateRange, propertyStructure);
 
             const reportRef = doc(collection(db, 'condominios', activeCondoId, 'integral_reports'));
             await setDoc(reportRef, {
