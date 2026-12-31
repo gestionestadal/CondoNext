@@ -140,6 +140,14 @@ const formatProperty = (property: Property, structure: { type: string }) =>
         ? [property.tower || property.building, property.apartment || property.house]
         : [property.street, property.house]).filter(Boolean).join(' · ') || 'Sin ubicación';
 
+const getOwnerPaymentAmount = (payment: Payment, ownerId: string): number =>
+    (payment.beneficiaries || [])
+        .filter(beneficiary => beneficiary.ownerId === ownerId)
+        .reduce((sum, beneficiary) => {
+            const amount = Number(beneficiary.amount);
+            return sum + (Number.isFinite(amount) ? amount : 0);
+        }, 0);
+
 const getSortKeys = (owner: { properties: string }) => {
     const firstProp = owner.properties ? owner.properties.split(',')[0] || '' : '';
     const parts = firstProp.split(' · ');
@@ -246,8 +254,9 @@ const buildIntegralReportData = (
             }
         }
 
-        const fromDate = dateRange.from;
-        const toDate = dateRange.to;
+        // Clonar las fechas para no mutar directamente los objetos del estado React.
+        const fromDate = dateRange.from ? new Date(dateRange.from) : undefined;
+        const toDate = dateRange.to ? new Date(dateRange.to) : undefined;
         if (fromDate) fromDate.setHours(0, 0, 0, 0);
         if (toDate) toDate.setHours(23, 59, 59, 999);
 
@@ -260,8 +269,16 @@ const buildIntegralReportData = (
             return true;
         });
         
-        const totalPaid = ownerPayments.reduce((sum, p) => sum + p.totalAmount, 0);
-        const totalRateWeight = ownerPayments.reduce((sum, p) => sum + ((p.exchangeRate || 0) * p.totalAmount), 0);
+        // Cada pago puede distribuirse entre varios propietarios. El reporte
+        // individual debe sumar únicamente la parte asignada a este propietario.
+        const ownerPaymentAmounts = ownerPayments.map(payment => ({
+            payment,
+            amount: getOwnerPaymentAmount(payment, owner.id)
+        })).filter(item => item.amount > 0);
+        const totalPaid = ownerPaymentAmounts.reduce((sum, item) => sum + item.amount, 0);
+        const totalRateWeight = ownerPaymentAmounts.reduce(
+            (sum, item) => sum + ((item.payment.exchangeRate || 0) * item.amount), 0
+        );
         const avgRate = totalPaid > 0 ? totalRateWeight / totalPaid : 0;
         
         let lastPaymentDate = '';
@@ -320,10 +337,11 @@ type BalanceOwner = {
 
 type PaymentWithDebts = Payment & {
     liquidatedDebts: Debt[];
+    ownerAmount: number;
 };
 
 type AccountStatementData = {
-    payments: Payment[];
+    payments: (Payment & { ownerAmount: number })[];
     debts: Debt[];
     totalPaidBs: number;
     totalDebtUSD: number;
@@ -332,6 +350,7 @@ type AccountStatementData = {
 
 type MonthlyPaymentRow = {
     paymentId: string;
+    ownerId: string;
     ownerName: string;
     properties: string;
     paymentDate: string;
@@ -650,38 +669,42 @@ export default function ReportsPage() {
                 const paymentDate = p.paymentDate.toDate();
                 return p.status === 'aprobado' && paymentDate.getMonth() + 1 === month && paymentDate.getFullYear() === year;
             })
-            .map(payment => {
-                const ownerId = payment.beneficiaries[0]?.ownerId;
-                const owner = ownersMap.get(ownerId);
-                const properties = (owner?.properties || []).map(p => formatProperty(p, propertyStructure)).join(', ');
+            .flatMap(payment => {
+                // Un pago puede incluir a varios propietarios y varias propiedades.
+                // Se genera una fila por propietario con su importe realmente asignado.
+                const ownerIds = [...new Set((payment.beneficiaries || []).map(b => b.ownerId).filter(Boolean))];
+                return ownerIds.map(ownerId => {
+                    const owner = ownersMap.get(ownerId);
+                    const properties = (owner?.properties || []).map(p => formatProperty(p, propertyStructure)).join(', ');
+                    const paidDebts = allDebts.filter(debt => debt.paymentId === payment.id && debt.ownerId === ownerId)
+                                              .sort((a,b) => a.year - b.year || a.month - b.month);
 
-                const paidDebts = allDebts.filter(debt => debt.paymentId === payment.id && debt.ownerId === ownerId)
-                                          .sort((a,b) => a.year - b.year || a.month - b.month);
-                
-                let paidMonths = 'Abono a Saldo';
-                if (paidDebts.length > 0) {
-                    if (paidDebts.length <= 2) {
-                        paidMonths = paidDebts.map(d => `${monthsLocale[d.month]} ${String(d.year).slice(-2)}`).join(', ');
-                    } else {
-                        const first = paidDebts[0];
-                        const last = paidDebts[paidDebts.length - 1];
-                        paidMonths = `${monthsLocale[first.month]} ${String(first.year).slice(-2)} - ${monthsLocale[last.month]} ${String(last.year).slice(-2)}`;
+                    let paidMonths = 'Abono a Saldo';
+                    if (paidDebts.length > 0) {
+                        if (paidDebts.length <= 2) {
+                            paidMonths = paidDebts.map(d => `${monthsLocale[d.month]} ${String(d.year).slice(-2)}`).join(', ');
+                        } else {
+                            const first = paidDebts[0];
+                            const last = paidDebts[paidDebts.length - 1];
+                            paidMonths = `${monthsLocale[first.month]} ${String(first.year).slice(-2)} - ${monthsLocale[last.month]} ${String(last.year).slice(-2)}`;
+                        }
                     }
-                }
 
-                return {
-                    paymentId: payment.id,
-                    ownerName: owner?.name || 'Desconocido',
-                    properties: properties,
-                    paymentDate: format(payment.paymentDate.toDate(), 'dd/MM/yyyy'),
-                    amount: payment.totalAmount,
-                    reference: payment.reference || 'N/A',
-                    paidMonths: paidMonths
-                };
+                    return {
+                        paymentId: payment.id,
+                        ownerId,
+                        ownerName: owner?.name || 'Desconocido',
+                        properties,
+                        paymentDate: format(payment.paymentDate.toDate(), 'dd/MM/yyyy'),
+                        amount: getOwnerPaymentAmount(payment, ownerId),
+                        reference: payment.reference || 'N/A',
+                        paidMonths
+                    };
+                }).filter(row => row.amount > 0);
             })
             .sort((a,b) => new Date(a.paymentDate.split('/').reverse().join('-')).getTime() - new Date(b.paymentDate.split('/').reverse().join('-')).getTime());
 
-    }, [selectedMonth, selectedYear, allPayments, allDebts, owners]);
+    }, [selectedMonth, selectedYear, allPayments, allDebts, owners, propertyStructure]);
 
     const incomeReportData = useMemo<IncomeReportRow[]>(() => {
         const filteredPayments = allPayments.filter(p => {
@@ -742,11 +765,12 @@ export default function ReportsPage() {
 
         const paymentsWithDebts: PaymentWithDebts[] = [];
         for (const payment of allApprovedPayments) {
-            const liquidatedDebts = allDebts.filter(d => d.paymentId === payment.id)
+            const liquidatedDebts = allDebts.filter(d => d.paymentId === payment.id && d.ownerId === owner.id)
                 .sort((a,b) => a.year - b.year || a.month - b.month);
             
             paymentsWithDebts.push({
                 ...payment,
+                ownerAmount: getOwnerPaymentAmount(payment, owner.id),
                 liquidatedDebts,
             });
         }
@@ -767,12 +791,14 @@ export default function ReportsPage() {
         const ownerDebts = allDebts.filter(d => d.ownerId === owner.id)
             .sort((a, b) => a.year - b.year || a.month - b.month);
 
-        const ownerPayments = allPayments.filter(p => 
+        const ownerPayments = allPayments.filter(p =>
                 (p.beneficiaries || []).some(b => b.ownerId === owner.id) && p.status === 'aprobado'
-            ).sort((a, b) => a.paymentDate.toMillis() - b.paymentDate.toMillis());
+            ).map(payment => ({ ...payment, ownerAmount: getOwnerPaymentAmount(payment, owner.id) }))
+             .filter(payment => payment.ownerAmount > 0)
+             .sort((a, b) => a.paymentDate.toMillis() - b.paymentDate.toMillis());
 
         const totalDebtUSD = ownerDebts.filter(d => d.status === 'pending' || d.status === 'vencida').reduce((sum, d) => sum + d.amountUSD, 0);
-        const totalPaidBs = ownerPayments.reduce((sum, p) => sum + p.totalAmount, 0);
+        const totalPaidBs = ownerPayments.reduce((sum, p) => sum + p.ownerAmount, 0);
 
         setAccountStatementData({
             debts: ownerDebts,
@@ -794,7 +820,7 @@ export default function ReportsPage() {
             const paymentsData = (await getDocs(collection(db, 'condominios', activeCondoId, 'payments'))).docs.map(d => ({ id: d.id, ...d.data() } as Payment));
             const historicalData = (await getDocs(collection(db, 'condominios', activeCondoId, 'historical_payments'))).docs.map(d => d.data() as HistoricalPayment);
             
-            const dataToSave = buildIntegralReportData(ownersData, debtsData, paymentsData, historicalData, integralDateRange);
+            const dataToSave = buildIntegralReportData(ownersData, debtsData, paymentsData, historicalData, integralDateRange, propertyStructure);
 
             const reportRef = doc(collection(db, 'condominios', activeCondoId, 'integral_reports'));
             await setDoc(reportRef, {
@@ -1165,7 +1191,7 @@ export default function ReportsPage() {
         if (individualPayments.length > 0) {
             individualPayments.forEach((payment) => {
                 const paymentDate = format(payment.paymentDate.toDate(), 'dd-MM-yyyy');
-                const paymentAmount = `Bs. ${formatToTwoDecimals(payment.totalAmount)}`;
+                const paymentAmount = `Bs. ${formatToTwoDecimals(payment.ownerAmount)}`;
                 const paymentRef = payment.reference || 'N/A';
                 const rate = `Bs. ${formatToTwoDecimals(payment.exchangeRate || 0)}`;
 
@@ -1249,7 +1275,7 @@ export default function ReportsPage() {
                 format(p.paymentDate.toDate(), 'dd-MM-yyyy'),
                 `Pago Cuota(s)`, // Simplified concept for now
                 'Administrador', // Simplified
-                formatToTwoDecimals(p.totalAmount)
+                formatToTwoDecimals(p.ownerAmount)
             ]),
             startY: startY,
             theme: 'striped',
@@ -1686,7 +1712,7 @@ export default function ReportsPage() {
                                                                             </div>
                                                                         </div>
                                                                         <div className="text-right">
-                                                                             <p className="font-bold text-lg">Bs. {formatToTwoDecimals(payment.totalAmount)}</p>
+                                                                             <p className="font-bold text-lg">Bs. {formatToTwoDecimals(payment.ownerAmount)}</p>
                                                                              <p className="text-xs text-muted-foreground">Tasa: Bs. {formatToTwoDecimals(payment.exchangeRate || activeRate)}</p>
                                                                         </div>
                                                                     </div>
@@ -1796,7 +1822,7 @@ export default function ReportsPage() {
                                                                 <TableCell>{format(p.paymentDate.toDate(), 'dd-MM-yyyy')}</TableCell>
                                                                 <TableCell>Pago Cuota(s)</TableCell>
                                                                 <TableCell>Administrador</TableCell>
-                                                                <TableCell className="text-right">{formatToTwoDecimals(p.totalAmount)}</TableCell>
+                                                                <TableCell className="text-right">{formatToTwoDecimals(p.ownerAmount)}</TableCell>
                                                             </TableRow>
                                                         ))}
                                                     </TableBody>
@@ -2102,7 +2128,7 @@ export default function ReportsPage() {
                                     <TableBody>
                                         {monthlyReportData.length > 0 ? (
                                             monthlyReportData.map(row => (
-                                                <TableRow key={row.paymentId}>
+                                                <TableRow key={`${row.paymentId}:${row.ownerId}`}>
                                                     <TableCell>{row.ownerName}</TableCell>
                                                     <TableCell>{row.properties}</TableCell>
                                                     <TableCell>{row.paymentDate}</TableCell>
