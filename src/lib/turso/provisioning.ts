@@ -317,6 +317,15 @@ export async function migrateLegacyCondoDatabase(input: { condoId: string; displ
       },
     ]);
 
+    // El lote es atómico, pero tursoBatch no expone affected_row_count por paso.
+    // Confirmar que el registro realmente apunta al destino antes de declarar éxito.
+    const committed = await tursoExecute(registry.url, registry.token,
+      'SELECT condo_id FROM condo_registry WHERE condo_id=? AND database_url=? AND status=? LIMIT 1',
+      [condoId, targetUrl, input.restoreStatus]);
+    if (!committed.rows.length) {
+      throw new Error('La migración no pudo confirmar el cambio del registro; se conserva el almacenamiento original.');
+    }
+
     return { databaseName: name, documents: sourceRows.length };
   } catch (error) {
     // Nunca borrar el destino si el registro ya cambió a esa base.
