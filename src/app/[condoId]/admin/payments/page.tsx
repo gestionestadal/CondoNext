@@ -211,6 +211,9 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                         const debtRef = doc(db, 'condominios', condoId, 'owner_extraordinary_debts', beneficiary.extraordinaryDebtId);
                         const debtSnap = await getDoc(debtRef);
                         
+                        if (!debtSnap.exists()) {
+                            throw new Error('La cuota extraordinaria ya no existe. Actualiza la bandeja antes de aprobar el pago.');
+                        }
                         if (debtSnap.exists()) {
                             const debtData = debtSnap.data();
                             const totalAmountUSD = debtData.amountUSD;
@@ -241,6 +244,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                             extraordinaryPreparedData.push({
                                 beneficiary,
                                 debtRef,
+                                debtVersion: debtSnap.version,
                                 debtData,
                                 campaignId,
                                 campaignName,
@@ -267,7 +271,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                         ));
                         
                         const pendingDebts = debtsSnap.docs
-                            .map(d => ({ id: d.id, ref: d.ref, ...d.data() } as any))
+                            .map(d => ({ id: d.id, ref: d.ref, ...d.data(), snapshotVersion: d.version } as any))
                             .sort((a, b) => a.year - b.year || a.month - b.month);
                         
                         const allDebtsSnap = await getDocs(query(
@@ -286,10 +290,37 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                     }
                 }
 
+                // Conservar las versiones observadas durante la preparación. Dentro de la
+                // transacción se vuelven a leer y se rechaza cualquier snapshot obsoleto.
+                const preparedDebtSnapshots = new Map<string, { ref: any; version: number }>();
+                for (const item of extraordinaryPreparedData) {
+                    preparedDebtSnapshots.set(item.debtRef.path, { ref: item.debtRef, version: item.debtVersion });
+                }
+                for (const item of ordinaryPreparedData) {
+                    for (const debt of item.pendingDebts) {
+                        preparedDebtSnapshots.set(debt.ref.path, { ref: debt.ref, version: debt.snapshotVersion });
+                    }
+                }
+
                 // ============================================
-                // AHORA SÍ, EJECUTAR LA TRANSACCIÓN (SOLO ESCRITURAS)
+                // EJECUTAR LA TRANSACCIÓN CON CONTROL OPTIMISTA
                 // ============================================
                 await runTransaction(db, async (transaction) => {
+                    const paymentRef = doc(db, 'condominios', condoId, 'payments', payment.id);
+                    const paymentSnapshot = await transaction.get(paymentRef);
+                    if (!paymentSnapshot.exists() || paymentSnapshot.data()?.status !== 'pendiente') {
+                        throw new Error('PAYMENT_NOT_PENDING');
+                    }
+
+                    const preparedDebts = Array.from(preparedDebtSnapshots.values());
+                    const currentDebtSnapshots = await Promise.all(preparedDebts.map(item => transaction.get(item.ref)));
+                    const hasStaleDebt = currentDebtSnapshots.some((snapshot, index) =>
+                        !snapshot.exists() || snapshot.version !== preparedDebts[index].version
+                    );
+                    if (hasStaleDebt) {
+                        throw new Error('PAYMENT_DATA_CHANGED_RETRY');
+                    }
+
                     const ownerRefs = payment.beneficiaries.map(b => doc(db, 'condominios', condoId, ownersCollectionName, b.ownerId));
                     const ownerSnaps = await Promise.all(ownerRefs.map(ref => transaction.get(ref)));
                     
@@ -523,7 +554,12 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                 setSelectedPayment(null);
             } catch (error: any) { 
                 console.error(error);
-                toast({ variant: 'destructive', title: "Error en proceso", description: error.message }); 
+                const errorDescription = error.message === 'PAYMENT_NOT_PENDING'
+                    ? 'Este pago ya fue procesado o dejó de estar pendiente. Actualiza la bandeja.'
+                    : error.message === 'PAYMENT_DATA_CHANGED_RETRY'
+                        ? 'Las deudas cambiaron mientras se aprobaba el pago. Actualiza la bandeja e inténtalo nuevamente.'
+                        : error.message;
+                toast({ variant: 'destructive', title: "Error en proceso", description: errorDescription }); 
             } finally { setIsVerifying(false); }
         });
     };
