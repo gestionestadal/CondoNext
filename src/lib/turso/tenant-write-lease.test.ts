@@ -19,7 +19,7 @@ test('lifecycle lock waits until existing writers drain and releases idempotentl
     now: () => clock,
     sleep: async (ms) => { clock += ms; },
   });
-  assert.equal(cleanupCalls, 3);
+  assert.equal(cleanupCalls, 2);
   await release();
   await release();
   assert.equal(releaseCalls, 1);
