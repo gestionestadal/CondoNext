@@ -176,10 +176,14 @@ export async function getSupportContext(): Promise<EfasSupportContext | null> {
   if (!session || session.role !== 'super-admin') return null;
   const parsed = await readSignedSupportContext(session);
   if (!parsed || parsed.exp <= Math.floor(Date.now() / 1000)) return null;
-  const { findCondoDatabase } = await import('@/lib/turso/registry');
-  const db = await findCondoDatabase(parsed.condoId);
-  if (!db) return null;
-  return parsed;
+  try {
+    const { findCondoDatabase } = await import('@/lib/turso/registry');
+    const db = await findCondoDatabase(parsed.condoId);
+    if (!db) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
 }
 
 export async function endSupportContext(): Promise<void> {
