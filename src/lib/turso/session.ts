@@ -192,12 +192,16 @@ export async function endSupportContext(): Promise<void> {
   // La firma basta para auditar el cierre aunque el condominio ya haya sido
   // eliminado, suspendido o su base ya no pueda resolverse.
   const context = await readSignedSupportContext(session);
-  if (context) await recordSupportAudit(session.userId, context.condoId, 'support.end');
   const jar = await cookies();
-  jar.set(SUPPORT_COOKIE_NAME, '', {
-    httpOnly: true, secure: process.env.NODE_ENV === 'production',
-    sameSite: 'strict', path: '/', maxAge: 0,
-  });
+  try {
+    if (context) await recordSupportAudit(session.userId, context.condoId, 'support.end');
+  } finally {
+    // Cerrar la sesión de soporte incluso si el registro de auditoría falla.
+    jar.set(SUPPORT_COOKIE_NAME, '', {
+      httpOnly: true, secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict', path: '/', maxAge: 0,
+    });
+  }
 }
 
 export async function recordSupportAudit(userId: string, condoId: string, action: string, collection?: string, documentId?: string): Promise<void> {
@@ -211,9 +215,10 @@ export async function recordSupportAudit(userId: string, condoId: string, action
          SELECT 1 FROM support_audit_events
          WHERE super_admin_user_id=? AND condo_id=? AND action=?
            AND COALESCE(collection_name,'')=COALESCE(?,'')
+           AND COALESCE(document_id,'')=COALESCE(?,'')
            AND created_at >= datetime('now','-1 minute')
        )`,
-      [randomBytes(16).toString('hex'), userId, condoId, action, collection ?? null, documentId ?? null, userId, condoId, action, collection ?? null]);
+      [randomBytes(16).toString('hex'), userId, condoId, action, collection ?? null, documentId ?? null, userId, condoId, action, collection ?? null, documentId ?? null]);
     return;
   }
   await tursoExecute(url, token,
