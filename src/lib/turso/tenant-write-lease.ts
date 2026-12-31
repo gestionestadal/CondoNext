@@ -2,6 +2,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { getTursoRegistryConfig } from '@/lib/turso/registry';
 import { tursoExecute } from '@/lib/turso/http';
+import { waitForCondoWritersToDrain } from '@/lib/turso/tenant-write-lease-core';
 
 const LEASE_TTL_MINUTES = 10;
 let schemaPromise: Promise<void> | null = null;
@@ -88,29 +89,23 @@ export async function acquireCondoLifecycleLock(condoId: string): Promise<() => 
   const release = async () => {
     await tursoExecute(url, token, 'DELETE FROM condo_lifecycle_locks WHERE condo_id=? AND lock_token=?', [condoId, lockToken]);
   };
-  try {
-    const drainDeadline = Date.now() + 20_000;
-    while (Date.now() < drainDeadline) {
+  return waitForCondoWritersToDrain({
+    cleanupExpiredWriters: async () => {
       await tursoExecute(url, token, "DELETE FROM condo_write_leases WHERE condo_id=? AND expires_at<=CURRENT_TIMESTAMP", [condoId]);
+    },
+    countActiveWriters: async () => {
       const active = await tursoExecute(
         url,
         token,
         'SELECT COUNT(*) FROM condo_write_leases WHERE condo_id=? AND expires_at>CURRENT_TIMESTAMP',
         [condoId]
       );
-      if (Number(active.rows[0]?.[0] || 0) === 0) {
-        let released = false;
-        return async () => {
-          if (released) return;
-          released = true;
-          await release();
-        };
-      }
-      await new Promise((resolve) => setTimeout(resolve, 750));
-    }
-    throw new Error('CONDO_WRITERS_BUSY_OR_LIFECYCLE_LOCKED');
-  } catch (error) {
-    await release().catch(() => undefined);
-    throw error;
-  }
+      return Number(active.rows[0]?.[0] || 0);
+    },
+    releaseLock: async () => {
+      await release();
+    },
+    timeoutMs: 20_000,
+    pollIntervalMs: 750,
+  });
 }
