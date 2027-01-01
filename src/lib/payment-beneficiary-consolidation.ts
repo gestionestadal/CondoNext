@@ -86,7 +86,36 @@ export function resolveOrdinaryDebtProperty<T extends PaymentProperty>(
   debtProperty: T | undefined,
   ownerProperties: T[],
 ): T {
-  if (debtProperty && paymentPropertyKey(debtProperty) !== 'unassigned') return debtProperty;
+  if (debtProperty && paymentPropertyKey(debtProperty) !== 'unassigned') {
+    if (ownerProperties.length === 0) return debtProperty;
+    const supplied = [
+      [normalize(debtProperty.street), normalize(debtProperty.street)],
+      [normalize(debtProperty.house ?? debtProperty.houseNumber), normalize(debtProperty.house ?? debtProperty.houseNumber)],
+      [normalize(debtProperty.tower), normalize(debtProperty.tower)],
+      [normalize(debtProperty.building), normalize(debtProperty.building)],
+      [normalize(debtProperty.apartment), normalize(debtProperty.apartment)],
+    ].map(([value]) => value).filter(Boolean);
+    const matches = ownerProperties.filter(candidate => {
+      const candidateValues = [
+        normalize(candidate.street),
+        normalize(candidate.house ?? candidate.houseNumber),
+        normalize(candidate.tower),
+        normalize(candidate.building),
+        normalize(candidate.apartment),
+      ];
+      const suppliedValues = [
+        normalize(debtProperty.street),
+        normalize(debtProperty.house ?? debtProperty.houseNumber),
+        normalize(debtProperty.tower),
+        normalize(debtProperty.building),
+        normalize(debtProperty.apartment),
+      ];
+      return suppliedValues.every((value, index) => !value || value === candidateValues[index]);
+    });
+    if (matches.length === 1) return matches[0];
+    if (matches.length > 1) throw new Error('PAYMENT_DEBT_PROPERTY_AMBIGUOUS');
+    throw new Error('PAYMENT_DEBT_PROPERTY_NOT_OWNED');
+  }
   if (ownerProperties.length === 1 && paymentPropertyKey(ownerProperties[0]) !== 'unassigned') {
     return ownerProperties[0];
   }
