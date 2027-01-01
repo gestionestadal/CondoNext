@@ -223,27 +223,6 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                         }))
                 );
 
-                // La implementación actual de liquidación ordinaria solo admite un inmueble
-                // por propietario y pago. Rechazar explícitamente casos mult inmueble evita
-                // aplicar una cuota al inmueble equivocado hasta completar el reparto por inmueble.
-                const ordinaryPropertyCount = new Map<string, Set<string>>();
-                for (const group of ordinaryGroups) {
-                    const keys = ordinaryPropertyCount.get(group.ownerId) || new Set<string>();
-                    keys.add(group.propertyKey);
-                    ordinaryPropertyCount.set(group.ownerId, keys);
-                }
-                if ([...ordinaryPropertyCount.values()].some(keys => keys.size > 1)) {
-                    throw new Error('PAYMENT_MULTIPLE_PROPERTIES_REQUIRES_ALLOCATION');
-                }
-
-                // No mezclar abonos ordinarios y extraordinarios del mismo propietario:
-                // el flujo anterior actualiza el saldo del propietario por cada línea y podría
-                // sobrescribir el resultado de la otra categoría.
-                const ownersWithOrdinary = new Set(ordinaryGroups.map(group => group.ownerId));
-                if (extraordinaryGroups.some(group => ownersWithOrdinary.has(group.ownerId))) {
-                    throw new Error('PAYMENT_MIXED_CATEGORIES_REQUIRES_ALLOCATION');
-                }
-
                 const approvalBeneficiaries = [
                     ...ordinaryGroups.map(group => ({
                         ...group.lines[0],
@@ -419,22 +398,27 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                         throw new Error('PAYMENT_DATA_CHANGED_RETRY');
                     }
 
-                    const ownerRefs = approvalBeneficiaries.map(b => doc(db, 'condominios', condoId, ownersCollectionName, b.ownerId));
+                    const ownerIds = [...new Set(approvalBeneficiaries.map(b => b.ownerId))];
+                    const ownerRefs = ownerIds.map(ownerId => doc(db, 'condominios', condoId, ownersCollectionName, ownerId));
                     const ownerSnaps = await Promise.all(ownerRefs.map(ref => transaction.get(ref)));
-                    
+                    const ownerSnapshots = new Map(ownerIds.map((ownerId, index) => [ownerId, ownerSnaps[index]]));
+                    const ownerReferences = new Map(ownerIds.map((ownerId, index) => [ownerId, ownerRefs[index]]));
+                    const workingBalances = new Map<string, number>();
+                    for (const ownerId of ownerIds) {
+                        const ownerSnap = ownerSnapshots.get(ownerId);
+                        if (!ownerSnap?.exists()) throw new Error('PAYMENT_OWNER_NOT_FOUND');
+                        workingBalances.set(ownerId, Number(ownerSnap.data().balance || 0));
+                    }
+
                     const receiptNumbers: { [ownerId: string]: string } = {};
                     const liquidatedConcepts: LiquidatedConcept[] = [];
                     const previousBalances: { [ownerId: string]: number } = {};
                     const currentBalances: { [ownerId: string]: number } = {};
 
-                    for (let i = 0; i < approvalBeneficiaries.length; i++) {
-                        const beneficiary = approvalBeneficiaries[i];
-                        const ownerSnap = ownerSnaps[i];
-                        const ownerRef = ownerRefs[i];
-
-                        if (!ownerSnap.exists()) {
-                            throw new Error('PAYMENT_OWNER_NOT_FOUND');
-                        }
+                    for (const beneficiary of approvalBeneficiaries) {
+                        const ownerSnap = ownerSnapshots.get(beneficiary.ownerId)!;
+                        const ownerRef = ownerReferences.get(beneficiary.ownerId)!;
+                        const initialBalance = Number(ownerSnap.data().balance || 0);
 
                         // ============================================
                         // CUOTA EXTRAORDINARIA - CORREGIDO: FILTRAR POR ownerId Y extraordinaryDebtId
@@ -449,9 +433,8 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                             const debtData = extraordinaryData.debtData;
                             
                             // Guardar saldo anterior y actual para extraordinarias
-                            const saldoAnteriorOwner = ownerSnap.data().balance || 0;
-                            previousBalances[beneficiary.ownerId] = saldoAnteriorOwner;
-                            currentBalances[beneficiary.ownerId] = saldoAnteriorOwner; // No cambia en extraordinarias propias
+                            previousBalances[beneficiary.ownerId] = initialBalance;
+                            currentBalances[beneficiary.ownerId] = workingBalances.get(beneficiary.ownerId) || 0;
                             
                             const partialPayment = {
                                 amountUSD: paidAmountUSD,
@@ -510,22 +493,36 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                             });
                             
                             receiptNumbers[beneficiary.ownerId] = `REC-EXT-${Date.now().toString().substring(6)}-${beneficiary.ownerId.slice(-4)}`.toUpperCase();
-                            transaction.update(ownerRef, { balance: ownerSnap.data().balance || 0 });
                             continue;
                         }
                         
                         // ============================================
                         // CUOTA ORDINARIA - USAR DATOS PREPARADOS
                         // ============================================
-                        const ordinaryData = ordinaryPreparedData.find(d => d.beneficiary.ownerId === beneficiary.ownerId);
+                        const ordinaryData = ordinaryPreparedData.find(d =>
+                            d.beneficiary.ownerId === beneficiary.ownerId &&
+                            paymentPropertyKey({
+                                street: d.beneficiary.street || '',
+                                house: d.beneficiary.house || '',
+                                tower: d.beneficiary.tower || '',
+                                building: d.beneficiary.building || '',
+                                apartment: d.beneficiary.apartment || '',
+                            }) === paymentPropertyKey({
+                                street: beneficiary.street || '',
+                                house: beneficiary.house || '',
+                                tower: beneficiary.tower || '',
+                                building: beneficiary.building || '',
+                                apartment: beneficiary.apartment || '',
+                            })
+                        );
                         if (ordinaryData) {
                             const { pendingDebts, allDebtsSorted } = ordinaryData;
                             
                             // GUARDAR SALDO ANTERIOR (balance ANTES de este pago)
-                            const saldoAnteriorOwner = ownerSnap.data().balance || 0;
-                            previousBalances[beneficiary.ownerId] = saldoAnteriorOwner;
-                            
-                            let funds = new Decimal(beneficiary.amount).plus(new Decimal(saldoAnteriorOwner));
+                            if (previousBalances[beneficiary.ownerId] === undefined) {
+                                previousBalances[beneficiary.ownerId] = initialBalance;
+                            }
+                            let funds = new Decimal(beneficiary.amount).plus(new Decimal(workingBalances.get(beneficiary.ownerId) || 0));
                             
                             for (const debt of pendingDebts) {
                                 const debtAmountBs = new Decimal(debt.amountUSD).times(new Decimal(payment.exchangeRate));
@@ -605,11 +602,16 @@ function VerificationComponent({ condoId }: { condoId: string }) {
 
                             // GUARDAR SALDO ACTUAL (balance DESPUÉS de este pago)
                             const nuevoBalance = funds.toDecimalPlaces(2).toNumber();
+                            workingBalances.set(beneficiary.ownerId, nuevoBalance);
                             currentBalances[beneficiary.ownerId] = nuevoBalance;
 
                             receiptNumbers[beneficiary.ownerId] = `REC-${Date.now().toString().substring(6)}-${beneficiary.ownerId.slice(-4)}`.toUpperCase();
-                            transaction.update(ownerRef, { balance: nuevoBalance });
                         }
+                    }
+
+                    for (const [ownerId, balance] of workingBalances) {
+                        transaction.update(ownerReferences.get(ownerId)!, { balance });
+                        currentBalances[ownerId] = balance;
                     }
 
                     const accountRef = doc(db, 'condominios', condoId, 'cuentas', targetAccountId);
@@ -658,17 +660,13 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                     ? 'Este pago ya fue procesado o dejó de estar pendiente. Actualiza la bandeja.'
                     : error.message === 'PAYMENT_DATA_CHANGED_RETRY'
                         ? 'Las deudas cambiaron mientras se aprobaba el pago. Actualiza la bandeja e inténtalo nuevamente.'
-                        : error.message === 'PAYMENT_MULTIPLE_PROPERTIES_REQUIRES_ALLOCATION'
-                            ? 'Este pago incluye varias propiedades del mismo propietario. La aprobación se detuvo para evitar aplicar cuotas al inmueble equivocado.'
-                            : error.message === 'PAYMENT_MIXED_CATEGORIES_REQUIRES_ALLOCATION'
-                                ? 'Este pago combina cuotas ordinarias y extraordinarias del mismo propietario. La aprobación se detuvo para proteger sus saldos.'
-                                : error.message === 'PAYMENT_OWNER_NOT_FOUND'
-                                    ? 'Uno de los propietarios del pago ya no existe. No se registró ningún movimiento.'
-                                    : error.message === 'PAYMENT_INVALID_EXCHANGE_RATE'
-                                        ? 'La tasa de cambio del pago no es válida. Corrige el registro antes de aprobar.'
-                                        : error.message === 'PAYMENT_EXTRAORDINARY_OWNER_MISMATCH'
-                                            ? 'La cuota extraordinaria seleccionada no pertenece al propietario indicado. No se registró ningún movimiento.'
-                                            : error.message;
+                        : error.message === 'PAYMENT_OWNER_NOT_FOUND'
+                            ? 'Uno de los propietarios del pago ya no existe. No se registró ningún movimiento.'
+                            : error.message === 'PAYMENT_INVALID_EXCHANGE_RATE'
+                                ? 'La tasa de cambio del pago no es válida. Corrige el registro antes de aprobar.'
+                                : error.message === 'PAYMENT_EXTRAORDINARY_OWNER_MISMATCH'
+                                    ? 'La cuota extraordinaria seleccionada no pertenece al propietario indicado. No se registró ningún movimiento.'
+                                    : error.message;
                 toast({ variant: 'destructive', title: "Error en proceso", description: errorDescription }); 
             } finally { setIsVerifying(false); }
         });
