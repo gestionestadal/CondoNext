@@ -190,11 +190,13 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                 // Resolver la propiedad de cada línea ordinaria usando el registro real del propietario.
                 const ordinarySourceLines = payment.beneficiaries.filter(b => !b.category || b.category === 'ordinaria');
                 const ownerProperties = new Map<string, Property[]>();
+                const ownerPropertyVersions = new Map<string, number>();
                 for (const ownerId of [...new Set(ordinarySourceLines.map(b => b.ownerId))]) {
                     const ownerSnap = await getDoc(doc(db, 'condominios', condoId, ownersCollectionName, ownerId));
                     if (!ownerSnap.exists()) throw new Error('PAYMENT_OWNER_NOT_FOUND');
                     const properties = Array.isArray(ownerSnap.data().properties) ? ownerSnap.data().properties : [];
                     ownerProperties.set(ownerId, properties);
+                    ownerPropertyVersions.set(ownerId, ownerSnap.version);
                 }
                 const resolvedOrdinaryLines = ordinarySourceLines.map(beneficiary => {
                     const explicitProperty = {
@@ -421,6 +423,10 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                     for (const ownerId of ownerIds) {
                         const ownerSnap = ownerSnapshots.get(ownerId);
                         if (!ownerSnap?.exists()) throw new Error('PAYMENT_OWNER_NOT_FOUND');
+                        const preparedOwnerVersion = ownerPropertyVersions.get(ownerId);
+                        if (preparedOwnerVersion !== undefined && ownerSnap.version !== preparedOwnerVersion) {
+                            throw new Error('PAYMENT_DATA_CHANGED_RETRY');
+                        }
                         workingBalances.set(ownerId, Number(ownerSnap.data().balance || 0));
                     }
 
