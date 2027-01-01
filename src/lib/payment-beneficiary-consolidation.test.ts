@@ -77,4 +77,15 @@ describe('payment beneficiary consolidation', () => {
       { ownerId: 'owner-1', extraordinaryDebtId: 'debt-1', amount: Number.NaN },
     ]), { message: 'PAYMENT_INVALID_EXTRAORDINARY_AMOUNT' });
   });
+
+  it('rejects totals that overflow while consolidating repeated lines', () => {
+    assert.throws(() => consolidateOrdinaryLines([
+      { ownerId: 'owner-1', amount: Number.MAX_VALUE },
+      { ownerId: 'owner-1', amount: Number.MAX_VALUE },
+    ]), { message: 'PAYMENT_INVALID_BENEFICIARY_AMOUNT' });
+    assert.throws(() => consolidateExtraordinaryLines([
+      { ownerId: 'owner-1', extraordinaryDebtId: 'debt-1', amount: Number.MAX_VALUE },
+      { ownerId: 'owner-1', extraordinaryDebtId: 'debt-1', amount: Number.MAX_VALUE },
+    ]), { message: 'PAYMENT_INVALID_EXTRAORDINARY_AMOUNT' });
+  });
 });
