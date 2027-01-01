@@ -43,6 +43,7 @@ import {
 import { generatePaymentReceipt, generateCashReceipt } from '@/lib/pdf-generator';
 import { downloadPDF } from '@/lib/print-pdf';
 import Decimal from 'decimal.js';
+import { consolidateOrdinaryLines, consolidateExtraordinaryLines, paymentPropertyKey } from '@/lib/payment-beneficiary-consolidation';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Separator } from '@/components/ui/separator';
 import { uploadToImgbb } from '@/lib/imgbb';
@@ -186,6 +187,73 @@ function VerificationComponent({ condoId }: { condoId: string }) {
             if (!condoId) return;
             setIsVerifying(true);
             try {
+                // Consolidar líneas repetidas antes de preparar lecturas o iniciar la transacción.
+                const ordinaryGroups = consolidateOrdinaryLines(
+                    approvalBeneficiaries
+                        .filter(b => !b.category || b.category === 'ordinaria')
+                        .map(b => ({
+                            ...b,
+                            property: {
+                                street: b.street || '',
+                                house: b.house || '',
+                                tower: b.tower || '',
+                                building: b.building || '',
+                                apartment: b.apartment || '',
+                            },
+                        }))
+                );
+                const extraordinaryGroups = consolidateExtraordinaryLines(
+                    approvalBeneficiaries
+                        .filter(b => b.category === 'extraordinaria')
+                        .map(b => ({
+                            ...b,
+                            extraordinaryDebtId: b.extraordinaryDebtId || '',
+                            isOwn: b.isOwn,
+                        }))
+                );
+
+                // La implementación actual de liquidación ordinaria solo admite un inmueble
+                // por propietario y pago. Rechazar explícitamente casos mult inmueble evita
+                // aplicar una cuota al inmueble equivocado hasta completar el reparto por inmueble.
+                const ordinaryPropertyCount = new Map<string, Set<string>>();
+                for (const group of ordinaryGroups) {
+                    const keys = ordinaryPropertyCount.get(group.ownerId) || new Set<string>();
+                    keys.add(group.propertyKey);
+                    ordinaryPropertyCount.set(group.ownerId, keys);
+                }
+                if ([...ordinaryPropertyCount.values()].some(keys => keys.size > 1)) {
+                    throw new Error('PAYMENT_MULTIPLE_PROPERTIES_REQUIRES_ALLOCATION');
+                }
+
+                // No mezclar abonos ordinarios y extraordinarios del mismo propietario:
+                // el flujo anterior actualiza el saldo del propietario por cada línea y podría
+                // sobrescribir el resultado de la otra categoría.
+                const ownersWithOrdinary = new Set(ordinaryGroups.map(group => group.ownerId));
+                if (extraordinaryGroups.some(group => ownersWithOrdinary.has(group.ownerId))) {
+                    throw new Error('PAYMENT_MIXED_CATEGORIES_REQUIRES_ALLOCATION');
+                }
+
+                const approvalBeneficiaries = [
+                    ...ordinaryGroups.map(group => ({
+                        ...group.lines[0],
+                        amount: group.amount,
+                        street: group.property.street || '',
+                        house: group.property.house || '',
+                        tower: group.property.tower || '',
+                        building: group.property.building || '',
+                        apartment: group.property.apartment || '',
+                        category: 'ordinaria',
+                    })),
+                    ...extraordinaryGroups.map(group => ({
+                        ...group.lines[0],
+                        amount: group.amount,
+                        category: 'extraordinaria',
+                        extraordinaryDebtId: group.debtId,
+                        isOwn: group.isOwn,
+                    })),
+                ];
+                const approvalPayment = { ...payment, beneficiaries: approvalBeneficiaries };
+
                 const method = (payment.paymentMethod || "").toLowerCase().trim();
                 const isDolares = method.includes('usd') || method.includes('dolares');
                 const isDigital = method.includes('movil') || method.includes('transferencia') || method.includes('pagomovil');
@@ -206,7 +274,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                 
                 // Preparar datos de cuotas extraordinarias
                 const extraordinaryPreparedData: any[] = [];
-                for (const beneficiary of payment.beneficiaries) {
+                for (const beneficiary of approvalBeneficiaries) {
                     if (beneficiary.category === 'extraordinaria' && beneficiary.extraordinaryDebtId) {
                         const debtRef = doc(db, 'condominios', condoId, 'owner_extraordinary_debts', beneficiary.extraordinaryDebtId);
                         const debtSnap = await getDoc(debtRef);
@@ -262,7 +330,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                 
                 // Preparar datos de cuotas ordinarias
                 const ordinaryPreparedData: any[] = [];
-                for (const beneficiary of payment.beneficiaries) {
+                for (const beneficiary of approvalBeneficiaries) {
                     if (!beneficiary.category || beneficiary.category === 'ordinaria') {
                         const debtsSnap = await getDocs(query(
                             collection(db, 'condominios', condoId, 'debts'),
@@ -321,7 +389,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                         throw new Error('PAYMENT_DATA_CHANGED_RETRY');
                     }
 
-                    const ownerRefs = payment.beneficiaries.map(b => doc(db, 'condominios', condoId, ownersCollectionName, b.ownerId));
+                    const ownerRefs = approvalBeneficiaries.map(b => doc(db, 'condominios', condoId, ownersCollectionName, b.ownerId));
                     const ownerSnaps = await Promise.all(ownerRefs.map(ref => transaction.get(ref)));
                     
                     const receiptNumbers: { [ownerId: string]: string } = {};
@@ -329,8 +397,8 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                     const previousBalances: { [ownerId: string]: number } = {};
                     const currentBalances: { [ownerId: string]: number } = {};
 
-                    for (let i = 0; i < payment.beneficiaries.length; i++) {
-                        const beneficiary = payment.beneficiaries[i];
+                    for (let i = 0; i < approvalBeneficiaries.length; i++) {
+                        const beneficiary = approvalBeneficiaries[i];
                         const ownerSnap = ownerSnaps[i];
                         const ownerRef = ownerRefs[i];
 
@@ -532,7 +600,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                         tipo: 'ingreso', 
                         cuentaId: targetAccountId, 
                         nombreCuenta: targetAccountName,
-                        descripcion: `INGRESO: PAGO DE ${payment.beneficiaries.map(b => b.ownerName).join(', ')}`.toUpperCase(),
+                        descripcion: `INGRESO: PAGO DE ${approvalBeneficiaries.map(b => b.ownerName).join(', ')}`.toUpperCase(),
                         referencia: payment.reference, 
                         fecha: payment.paymentDate, 
                         sourcePaymentId: payment.id,
