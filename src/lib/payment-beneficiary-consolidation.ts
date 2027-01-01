@@ -88,13 +88,6 @@ export function resolveOrdinaryDebtProperty<T extends PaymentProperty>(
 ): T {
   if (debtProperty && paymentPropertyKey(debtProperty) !== 'unassigned') {
     if (ownerProperties.length === 0) return debtProperty;
-    const supplied = [
-      [normalize(debtProperty.street), normalize(debtProperty.street)],
-      [normalize(debtProperty.house ?? debtProperty.houseNumber), normalize(debtProperty.house ?? debtProperty.houseNumber)],
-      [normalize(debtProperty.tower), normalize(debtProperty.tower)],
-      [normalize(debtProperty.building), normalize(debtProperty.building)],
-      [normalize(debtProperty.apartment), normalize(debtProperty.apartment)],
-    ].map(([value]) => value).filter(Boolean);
     const matches = ownerProperties.filter(candidate => {
       const candidateValues = [
         normalize(candidate.street),
