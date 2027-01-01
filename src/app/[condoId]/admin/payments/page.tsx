@@ -205,9 +205,14 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                         apartment: beneficiary.apartment || '',
                     };
                     const properties = ownerProperties.get(beneficiary.ownerId) || [];
-                    const property = paymentPropertyKey(explicitProperty) !== 'unassigned'
+                    const hasExplicitProperty = paymentPropertyKey(explicitProperty) !== 'unassigned';
+                    const property = hasExplicitProperty
                         ? explicitProperty
                         : resolveOrdinaryDebtProperty(undefined, properties);
+                    if (hasExplicitProperty && properties.length > 0 &&
+                        !properties.some(ownerProperty => paymentPropertyKey(ownerProperty) === paymentPropertyKey(property))) {
+                        throw new Error('PAYMENT_PROPERTY_NOT_OWNED');
+                    }
                     return { ...beneficiary, property };
                 });
 
@@ -417,7 +422,6 @@ function VerificationComponent({ condoId }: { condoId: string }) {
 
                     for (const beneficiary of approvalBeneficiaries) {
                         const ownerSnap = ownerSnapshots.get(beneficiary.ownerId)!;
-                        const ownerRef = ownerReferences.get(beneficiary.ownerId)!;
                         const initialBalance = Number(ownerSnap.data().balance || 0);
 
                         // ============================================
@@ -665,8 +669,10 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                             : error.message === 'PAYMENT_INVALID_EXCHANGE_RATE'
                                 ? 'La tasa de cambio del pago no es válida. Corrige el registro antes de aprobar.'
                                 : error.message === 'PAYMENT_EXTRAORDINARY_OWNER_MISMATCH'
-                                    ? 'La cuota extraordinaria seleccionada no pertenece al propietario indicado. No se registró ningún movimiento.'
-                                    : error.message;
+                            ? 'La cuota extraordinaria seleccionada no pertenece al propietario indicado. No se registró ningún movimiento.'
+                            : error.message === 'PAYMENT_PROPERTY_NOT_OWNED'
+                                ? 'La propiedad indicada no pertenece al propietario seleccionado. No se registró ningún movimiento.'
+                                : error.message;
                 toast({ variant: 'destructive', title: "Error en proceso", description: errorDescription }); 
             } finally { setIsVerifying(false); }
         });
