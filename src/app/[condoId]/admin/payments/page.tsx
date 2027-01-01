@@ -189,7 +189,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
             try {
                 // Consolidar líneas repetidas antes de preparar lecturas o iniciar la transacción.
                 const ordinaryGroups = consolidateOrdinaryLines(
-                    approvalBeneficiaries
+                    payment.beneficiaries
                         .filter(b => !b.category || b.category === 'ordinaria')
                         .map(b => ({
                             ...b,
@@ -203,7 +203,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                         }))
                 );
                 const extraordinaryGroups = consolidateExtraordinaryLines(
-                    approvalBeneficiaries
+                    payment.beneficiaries
                         .filter(b => b.category === 'extraordinaria')
                         .map(b => ({
                             ...b,
@@ -252,7 +252,6 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                         isOwn: group.isOwn,
                     })),
                 ];
-                const approvalPayment = { ...payment, beneficiaries: approvalBeneficiaries };
 
                 const method = (payment.paymentMethod || "").toLowerCase().trim();
                 const isDolares = method.includes('usd') || method.includes('dolares');
@@ -402,7 +401,9 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                         const ownerSnap = ownerSnaps[i];
                         const ownerRef = ownerRefs[i];
 
-                        if (!ownerSnap.exists()) continue;
+                        if (!ownerSnap.exists()) {
+                            throw new Error('PAYMENT_OWNER_NOT_FOUND');
+                        }
 
                         // ============================================
                         // CUOTA EXTRAORDINARIA - CORREGIDO: FILTRAR POR ownerId Y extraordinaryDebtId
@@ -626,7 +627,13 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                     ? 'Este pago ya fue procesado o dejó de estar pendiente. Actualiza la bandeja.'
                     : error.message === 'PAYMENT_DATA_CHANGED_RETRY'
                         ? 'Las deudas cambiaron mientras se aprobaba el pago. Actualiza la bandeja e inténtalo nuevamente.'
-                        : error.message;
+                        : error.message === 'PAYMENT_MULTIPLE_PROPERTIES_REQUIRES_ALLOCATION'
+                            ? 'Este pago incluye varias propiedades del mismo propietario. La aprobación se detuvo para evitar aplicar cuotas al inmueble equivocado.'
+                            : error.message === 'PAYMENT_MIXED_CATEGORIES_REQUIRES_ALLOCATION'
+                                ? 'Este pago combina cuotas ordinarias y extraordinarias del mismo propietario. La aprobación se detuvo para proteger sus saldos.'
+                                : error.message === 'PAYMENT_OWNER_NOT_FOUND'
+                                    ? 'Uno de los propietarios del pago ya no existe. No se registró ningún movimiento.'
+                                    : error.message;
                 toast({ variant: 'destructive', title: "Error en proceso", description: errorDescription }); 
             } finally { setIsVerifying(false); }
         });
