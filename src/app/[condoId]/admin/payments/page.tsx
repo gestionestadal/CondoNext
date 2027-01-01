@@ -43,7 +43,7 @@ import {
 import { generatePaymentReceipt, generateCashReceipt } from '@/lib/pdf-generator';
 import { downloadPDF } from '@/lib/print-pdf';
 import Decimal from 'decimal.js';
-import { consolidateOrdinaryLines, consolidateExtraordinaryLines, paymentPropertyKey } from '@/lib/payment-beneficiary-consolidation';
+import { consolidateOrdinaryLines, consolidateExtraordinaryLines, paymentPropertyKey, resolveOrdinaryDebtProperty } from '@/lib/payment-beneficiary-consolidation';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Separator } from '@/components/ui/separator';
 import { uploadToImgbb } from '@/lib/imgbb';
@@ -187,9 +187,33 @@ function VerificationComponent({ condoId }: { condoId: string }) {
             if (!condoId) return;
             setIsVerifying(true);
             try {
+                // Resolver la propiedad de cada línea ordinaria usando el registro real del propietario.
+                const ordinarySourceLines = payment.beneficiaries.filter(b => !b.category || b.category === 'ordinaria');
+                const ownerProperties = new Map<string, Property[]>();
+                for (const ownerId of [...new Set(ordinarySourceLines.map(b => b.ownerId))]) {
+                    const ownerSnap = await getDoc(doc(db, 'condominios', condoId, ownersCollectionName, ownerId));
+                    if (!ownerSnap.exists()) throw new Error('PAYMENT_OWNER_NOT_FOUND');
+                    const properties = Array.isArray(ownerSnap.data().properties) ? ownerSnap.data().properties : [];
+                    ownerProperties.set(ownerId, properties);
+                }
+                const resolvedOrdinaryLines = ordinarySourceLines.map(beneficiary => {
+                    const explicitProperty = {
+                        street: beneficiary.street || '',
+                        house: beneficiary.house || '',
+                        tower: beneficiary.tower || '',
+                        building: beneficiary.building || '',
+                        apartment: beneficiary.apartment || '',
+                    };
+                    const properties = ownerProperties.get(beneficiary.ownerId) || [];
+                    const property = paymentPropertyKey(explicitProperty) !== 'unassigned'
+                        ? explicitProperty
+                        : resolveOrdinaryDebtProperty(undefined, properties);
+                    return { ...beneficiary, property };
+                });
+
                 // Consolidar líneas repetidas antes de preparar lecturas o iniciar la transacción.
                 const ordinaryGroups = consolidateOrdinaryLines(
-                    payment.beneficiaries
+                    resolvedOrdinaryLines
                         .filter(b => !b.category || b.category === 'ordinaria')
                         .map(b => ({
                             ...b,
@@ -337,8 +361,21 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                             where('status', 'in', ['pending', 'vencida'])
                         ));
                         
+                        const ownerPropertyList = ownerProperties.get(beneficiary.ownerId) || [];
+                        const selectedProperty = {
+                            street: beneficiary.street || '',
+                            house: beneficiary.house || '',
+                            tower: beneficiary.tower || '',
+                            building: beneficiary.building || '',
+                            apartment: beneficiary.apartment || '',
+                        };
+                        const belongsToSelectedProperty = (debt: any) => {
+                            const debtProperty = resolveOrdinaryDebtProperty(debt.property, ownerPropertyList);
+                            return paymentPropertyKey(debtProperty) === paymentPropertyKey(selectedProperty);
+                        };
                         const pendingDebts = debtsSnap.docs
                             .map(d => ({ id: d.id, ref: d.ref, ...d.data(), snapshotVersion: d.version } as any))
+                            .filter(belongsToSelectedProperty)
                             .sort((a, b) => a.year - b.year || a.month - b.month);
                         
                         const allDebtsSnap = await getDocs(query(
@@ -347,6 +384,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                         ));
                         const allDebtsSorted = allDebtsSnap.docs
                             .map(d => d.data())
+                            .filter(belongsToSelectedProperty)
                             .sort((a, b) => a.year - b.year || a.month - b.month);
                         
                         ordinaryPreparedData.push({
