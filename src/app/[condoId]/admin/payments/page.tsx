@@ -212,20 +212,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                 });
 
                 // Consolidar líneas repetidas antes de preparar lecturas o iniciar la transacción.
-                const ordinaryGroups = consolidateOrdinaryLines(
-                    resolvedOrdinaryLines
-                        .filter(b => !b.category || b.category === 'ordinaria')
-                        .map(b => ({
-                            ...b,
-                            property: {
-                                street: b.street || '',
-                                house: b.house || '',
-                                tower: b.tower || '',
-                                building: b.building || '',
-                                apartment: b.apartment || '',
-                            },
-                        }))
-                );
+                const ordinaryGroups = consolidateOrdinaryLines(resolvedOrdinaryLines);
                 const extraordinaryGroups = consolidateExtraordinaryLines(
                     payment.beneficiaries
                         .filter(b => b.category === 'extraordinaria')
