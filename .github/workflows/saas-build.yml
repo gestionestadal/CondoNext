@@ -6,9 +6,11 @@ on:
       - main
       - 'freebuff/**'
       - 'audit/**'
+      - 'fix/**'
   pull_request:
     branches:
       - main
+      - 'fix/**'
 
 concurrency:
   group: condonext-saas-build-${{ github.ref }}
