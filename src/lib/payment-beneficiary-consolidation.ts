@@ -66,6 +66,7 @@ export function consolidateOrdinaryLines<T extends OrdinaryBeneficiaryLine>(
     const current = groups.get(key);
     if (current) {
       current.amount += line.amount;
+      if (!validAmount(current.amount)) throw new Error('PAYMENT_INVALID_BENEFICIARY_AMOUNT');
       current.lines.push(line);
     } else {
       groups.set(key, {
@@ -108,6 +109,7 @@ export function consolidateExtraordinaryLines<T extends ExtraordinaryBeneficiary
         throw new Error('PAYMENT_EXTRAORDINARY_OWNERSHIP_CONFLICT');
       }
       current.amount += line.amount;
+      if (!validAmount(current.amount)) throw new Error('PAYMENT_INVALID_EXTRAORDINARY_AMOUNT');
       current.lines.push(line);
     } else {
       groups.set(key, {
