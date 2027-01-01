@@ -417,8 +417,12 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                     const ownerIds = [...new Set(approvalBeneficiaries.map(b => b.ownerId))];
                     const ownerRefs = ownerIds.map(ownerId => doc(db, 'condominios', condoId, ownersCollectionName, ownerId));
                     const ownerSnaps = await Promise.all(ownerRefs.map(ref => transaction.get(ref)));
-                    const ownerSnapshots = new Map(ownerIds.map((ownerId, index) => [ownerId, ownerSnaps[index]]));
-                    const ownerReferences = new Map(ownerIds.map((ownerId, index) => [ownerId, ownerRefs[index]]));
+                    const ownerSnapshots = new Map<string, any>();
+                    const ownerReferences = new Map<string, any>();
+                    ownerIds.forEach((ownerId, index) => {
+                        ownerSnapshots.set(ownerId, ownerSnaps[index]);
+                        ownerReferences.set(ownerId, ownerRefs[index]);
+                    });
                     const workingBalances = new Map<string, number>();
                     for (const ownerId of ownerIds) {
                         const ownerSnap = ownerSnapshots.get(ownerId);
