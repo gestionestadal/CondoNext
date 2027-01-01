@@ -298,10 +298,14 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                                 }
                             }
                             
-                            const pendingBeforePayment = debtData.pendingUSD !== undefined ? debtData.pendingUSD : totalAmountUSD;
+                            const pendingBeforePayment = debtData.pendingUSD !== undefined ? debtData.pendingUSD : totalAmountUSD - (debtData.amountPaidUSD || 0);
+                            if (!Number.isFinite(pendingBeforePayment) || pendingBeforePayment < 0 ||
+                                paidAmountUSD > pendingBeforePayment + 0.01) {
+                                throw new Error('PAYMENT_EXTRAORDINARY_AMOUNT_EXCEEDS_PENDING');
+                            }
                             const previouslyPaidUSD = debtData.amountPaidUSD || 0;
                             const totalPaidAfterThis = previouslyPaidUSD + paidAmountUSD;
-                            const newPendingUSD = Math.max(0, totalAmountUSD - totalPaidAfterThis);
+                            const newPendingUSD = Math.max(0, pendingBeforePayment - paidAmountUSD);
                             const isLiquidation = newPendingUSD <= 0.01;
                             
                             let newStatus: 'pending' | 'partial' | 'paid' = 'paid';
@@ -672,7 +676,9 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                             ? 'La cuota extraordinaria seleccionada no pertenece al propietario indicado. No se registró ningún movimiento.'
                             : error.message === 'PAYMENT_PROPERTY_NOT_OWNED'
                                 ? 'La propiedad indicada no pertenece al propietario seleccionado. No se registró ningún movimiento.'
-                                : error.message;
+                                : error.message === 'PAYMENT_EXTRAORDINARY_AMOUNT_EXCEEDS_PENDING'
+                                    ? 'El abono supera el saldo pendiente de la cuota extraordinaria. Verifica el importe antes de aprobar.'
+                                    : error.message;
                 toast({ variant: 'destructive', title: "Error en proceso", description: errorDescription }); 
             } finally { setIsVerifying(false); }
         });
