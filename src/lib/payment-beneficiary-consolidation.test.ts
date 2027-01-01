@@ -28,6 +28,13 @@ describe('payment beneficiary consolidation', () => {
     assert.notEqual(paymentPropertyKey(result[0].property), paymentPropertyKey(result[1].property));
   });
 
+  it('normalizes property casing and whitespace for stable grouping', () => {
+    assert.equal(
+      paymentPropertyKey({ street: '  MAIN Street ', house: ' 4 ' }),
+      paymentPropertyKey({ street: 'main street', house: '4' }),
+    );
+  });
+
   it('keeps different owners separate even when the property matches', () => {
     const result = consolidateOrdinaryLines([
       { ownerId: 'owner-1', amount: 10, property: { apartment: '1' } },
