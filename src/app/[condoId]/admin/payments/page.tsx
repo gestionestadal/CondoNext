@@ -695,7 +695,9 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                                             ? 'El abono supera el saldo pendiente de la cuota extraordinaria. Verifica el importe antes de aprobar.'
                                             : error.message === 'PAYMENT_TOTAL_MISMATCH'
                                                 ? 'El total del pago no coincide con la suma de sus beneficiarios. No se registró ningún movimiento.'
-                                                : error.message;
+                                                : error.message === 'PAYMENT_DEBT_PROPERTY_NOT_OWNED'
+                                                    ? 'Una deuda ordinaria tiene una propiedad que no coincide con las propiedades registradas del propietario. Revisa el inmueble antes de aprobar.'
+                                                    : error.message;
                 toast({ variant: 'destructive', title: "Error en proceso", description: errorDescription }); 
             } finally { setIsVerifying(false); }
         });
