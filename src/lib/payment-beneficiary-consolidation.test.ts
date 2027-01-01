@@ -56,6 +56,25 @@ describe('payment beneficiary consolidation', () => {
     );
   });
 
+  it('resolves partial debt properties only when they match one owner property', () => {
+    const properties = [
+      { street: 'North', house: '8' },
+      { street: 'South', house: '9' },
+    ];
+    assert.deepEqual(resolveOrdinaryDebtProperty({ street: ' north ' }, properties), properties[0]);
+    assert.throws(
+      () => resolveOrdinaryDebtProperty({ street: 'North' }, [
+        { street: 'North', house: '8' },
+        { street: 'North', house: '10' },
+      ]),
+      { message: 'PAYMENT_DEBT_PROPERTY_AMBIGUOUS' },
+    );
+    assert.throws(
+      () => resolveOrdinaryDebtProperty({ street: 'West', house: '1' }, properties),
+      { message: 'PAYMENT_DEBT_PROPERTY_NOT_OWNED' },
+    );
+  });
+
   it('sums repeated extraordinary lines for the same debt exactly once', () => {
     const result = consolidateExtraordinaryLines([
       { ownerId: 'owner-1', extraordinaryDebtId: 'debt-1', amount: 25, isOwn: true },
