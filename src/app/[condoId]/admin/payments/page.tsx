@@ -247,6 +247,11 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                         isOwn: group.isOwn,
                     })),
                 ];
+                const assignedTotal = approvalBeneficiaries.reduce((sum, beneficiary) => sum + beneficiary.amount, 0);
+                if (approvalBeneficiaries.length === 0 || !Number.isFinite(payment.totalAmount) ||
+                    payment.totalAmount <= 0 || Math.abs(assignedTotal - payment.totalAmount) > 0.01) {
+                    throw new Error('PAYMENT_TOTAL_MISMATCH');
+                }
 
                 if (!Number.isFinite(payment.exchangeRate) || payment.exchangeRate <= 0) {
                     throw new Error('PAYMENT_INVALID_EXCHANGE_RATE');
@@ -673,12 +678,14 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                             : error.message === 'PAYMENT_INVALID_EXCHANGE_RATE'
                                 ? 'La tasa de cambio del pago no es válida. Corrige el registro antes de aprobar.'
                                 : error.message === 'PAYMENT_EXTRAORDINARY_OWNER_MISMATCH'
-                            ? 'La cuota extraordinaria seleccionada no pertenece al propietario indicado. No se registró ningún movimiento.'
-                            : error.message === 'PAYMENT_PROPERTY_NOT_OWNED'
-                                ? 'La propiedad indicada no pertenece al propietario seleccionado. No se registró ningún movimiento.'
-                                : error.message === 'PAYMENT_EXTRAORDINARY_AMOUNT_EXCEEDS_PENDING'
-                                    ? 'El abono supera el saldo pendiente de la cuota extraordinaria. Verifica el importe antes de aprobar.'
-                                    : error.message;
+                                    ? 'La cuota extraordinaria seleccionada no pertenece al propietario indicado. No se registró ningún movimiento.'
+                                    : error.message === 'PAYMENT_PROPERTY_NOT_OWNED'
+                                        ? 'La propiedad indicada no pertenece al propietario seleccionado. No se registró ningún movimiento.'
+                                        : error.message === 'PAYMENT_EXTRAORDINARY_AMOUNT_EXCEEDS_PENDING'
+                                            ? 'El abono supera el saldo pendiente de la cuota extraordinaria. Verifica el importe antes de aprobar.'
+                                            : error.message === 'PAYMENT_TOTAL_MISMATCH'
+                                                ? 'El total del pago no coincide con la suma de sus beneficiarios. No se registró ningún movimiento.'
+                                                : error.message;
                 toast({ variant: 'destructive', title: "Error en proceso", description: errorDescription }); 
             } finally { setIsVerifying(false); }
         });
