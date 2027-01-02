@@ -310,7 +310,10 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                                 paidAmountUSD > pendingBeforePayment + 0.01) {
                                 throw new Error('PAYMENT_EXTRAORDINARY_AMOUNT_EXCEEDS_PENDING');
                             }
-                            const previouslyPaidUSD = debtData.amountPaidUSD || 0;
+                            const previouslyPaidUSD = Number(debtData.amountPaidUSD || 0);
+                            if (!Number.isFinite(previouslyPaidUSD) || previouslyPaidUSD < 0) {
+                                throw new Error('PAYMENT_EXTRAORDINARY_INVALID_STATE');
+                            }
                             const totalPaidAfterThis = previouslyPaidUSD + paidAmountUSD;
                             const newPendingUSD = Math.max(0, pendingBeforePayment - paidAmountUSD);
                             const isLiquidation = newPendingUSD <= 0.01;
@@ -474,7 +477,11 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                             };
                             
                             const existingPartialPayments = debtData.partialPayments || [];
-                            const newAmountPaidBs = (debtData.amountPaidBs || 0) + beneficiaryAmountBs;
+                            const previousAmountPaidBs = Number(debtData.amountPaidBs || 0);
+                            if (!Number.isFinite(previousAmountPaidBs) || previousAmountPaidBs < 0) {
+                                throw new Error('PAYMENT_EXTRAORDINARY_INVALID_STATE');
+                            }
+                            const newAmountPaidBs = previousAmountPaidBs + beneficiaryAmountBs;
                             
                             transaction.update(debtRef, {
                                 status: newStatus,
@@ -707,8 +714,10 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                                             ? 'El abono supera el saldo pendiente de la cuota extraordinaria. Verifica el importe antes de aprobar.'
                                             : error.message === 'PAYMENT_TOTAL_MISMATCH'
                                                 ? 'El total del pago no coincide con la suma de sus beneficiarios. No se registró ningún movimiento.'
-                                                : error.message === 'PAYMENT_INVALID_CONVERTED_AMOUNT'
-                                                    ? 'El importe convertido a bolívares está fuera del rango válido. Verifica la tasa y los montos reportados.'
+                                                : error.message === 'PAYMENT_EXTRAORDINARY_INVALID_STATE'
+                                                    ? 'La cuota extraordinaria contiene saldos históricos inválidos. Revisa sus datos antes de aprobar.'
+                                                    : error.message === 'PAYMENT_INVALID_CONVERTED_AMOUNT'
+                                                        ? 'El importe convertido a bolívares está fuera del rango válido. Verifica la tasa y los montos reportados.'
                                                     : error.message === 'PAYMENT_DEBT_PROPERTY_NOT_OWNED'
                                                         ? 'Una deuda ordinaria tiene una propiedad que no coincide con las propiedades registradas del propietario. Revisa el inmueble antes de aprobar.'
                                                     : error.message === 'PAYMENT_DEBT_PROPERTY_AMBIGUOUS'
