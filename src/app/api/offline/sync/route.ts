@@ -3,8 +3,11 @@ import { ensureTenantSchema, findCondoDatabase } from '@/lib/turso/registry';
 import { tursoExecute, tursoBatch } from '@/lib/turso/http';
 import { getSession, getSupportContext, recordSupportAudit } from '@/lib/turso/session';
 import { blockIfDemoReadOnly } from '@/lib/edition-guard';
+import { acquireCondoWriteLease } from '@/lib/turso/tenant-write-lease';
 
 export const runtime = 'nodejs';
+// El límite de ejecución queda por debajo del TTL de leases/bloqueos (10 min).
+export const maxDuration = 300;
 
 const PATH = /^[a-zA-Z][a-zA-Z0-9_/-]{0,190}$/;
 const OWNER_WRITABLE = new Set([
@@ -134,6 +137,7 @@ async function writeStatements(ops: any[], session: any, condoId: string, db: an
 export async function POST(request: Request) {
   const blocked = blockIfDemoReadOnly();
   if (blocked) return blocked;
+  let releaseLease: (() => Promise<void>) | null = null;
   try {
     sameOriginCheck(request);
     const session = await getSession();
@@ -158,6 +162,7 @@ export async function POST(request: Request) {
     }
     const db = await findCondoDatabase(condoId);
     if (!db) return NextResponse.json({ error: 'Condominio no encontrado.' }, { status: 404 });
+    releaseLease = await acquireCondoWriteLease(condoId);
     await ensureSchema(db);
     const results: any[] = [];
     for (const op of body.operations) {
@@ -303,10 +308,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, results });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
-    const status = message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : 500;
+    const status = message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : message === 'CONDO_LIFECYCLE_LOCKED' || message === 'CONDO_MIGRATING' || message.includes('no está activa') ? 409 : 500;
     return NextResponse.json(
       { error: status === 500 ? 'No se pudo sincronizar el lote.' : message },
       { status }
     );
+  } finally {
+    await releaseLease?.().catch(() => undefined);
   }
 }

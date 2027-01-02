@@ -81,6 +81,13 @@ export async function createSession(session: Omit<EfasSession, 'exp'>): Promise<
   jar.set(COOKIE_NAME, `${payload}.${sign(payload)}`, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: SESSION_SECONDS });
 }
 export async function clearSession(): Promise<void> {
+  // Cerrar primero el contexto de soporte mientras la sesión firmada aún es válida.
+  // Si el registro de auditoría falla, el cierre de sesión igualmente debe revocar ambas cookies.
+  try {
+    await endSupportContext();
+  } catch {
+    // La revocación de credenciales tiene prioridad sobre cualquier fallo de auditoría.
+  }
   const jar = await cookies();
   jar.set(COOKIE_NAME, '', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 0 });
   jar.set('efas_support_context', '', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', path: '/', maxAge: 0 });
@@ -146,9 +153,7 @@ export async function startSupportContext(condoId: string): Promise<void> {
   });
 }
 
-export async function getSupportContext(): Promise<EfasSupportContext | null> {
-  const session = await getSession();
-  if (!session || session.role !== 'super-admin') return null;
+async function readSignedSupportContext(session: EfasSession): Promise<EfasSupportContext | null> {
   const jar = await cookies();
   const raw = jar.get(SUPPORT_COOKIE_NAME)?.value;
   if (!raw) return null;
@@ -161,25 +166,42 @@ export async function getSupportContext(): Promise<EfasSupportContext | null> {
   if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return null;
   try {
     const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as EfasSupportContext;
-    if (parsed.userId !== session.userId || !parsed.condoId || !parsed.exp || parsed.exp <= Math.floor(Date.now() / 1000)) return null;
+    if (parsed.userId !== session.userId || !parsed.condoId || !Number.isSafeInteger(parsed.exp)) return null;
+    return parsed;
+  } catch { return null; }
+}
+
+export async function getSupportContext(): Promise<EfasSupportContext | null> {
+  const session = await getSession();
+  if (!session || session.role !== 'super-admin') return null;
+  const parsed = await readSignedSupportContext(session);
+  if (!parsed || parsed.exp <= Math.floor(Date.now() / 1000)) return null;
+  try {
     const { findCondoDatabase } = await import('@/lib/turso/registry');
     const db = await findCondoDatabase(parsed.condoId);
     if (!db) return null;
     return parsed;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 export async function endSupportContext(): Promise<void> {
   const session = await getSession();
   if (!session || session.role !== 'super-admin') throw new Error('FORBIDDEN');
-  const context = await getSupportContext();
-  // Registrar el cierre antes de borrar el contexto evita cierres sin constancia.
-  if (context) await recordSupportAudit(session.userId, context.condoId, 'support.end');
+  // La firma basta para auditar el cierre aunque el condominio ya haya sido
+  // eliminado, suspendido o su base ya no pueda resolverse.
+  const context = await readSignedSupportContext(session);
   const jar = await cookies();
-  jar.set(SUPPORT_COOKIE_NAME, '', {
-    httpOnly: true, secure: process.env.NODE_ENV === 'production',
-    sameSite: 'strict', path: '/', maxAge: 0,
-  });
+  try {
+    if (context) await recordSupportAudit(session.userId, context.condoId, 'support.end');
+  } finally {
+    // Cerrar la sesión de soporte incluso si el registro de auditoría falla.
+    jar.set(SUPPORT_COOKIE_NAME, '', {
+      httpOnly: true, secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict', path: '/', maxAge: 0,
+    });
+  }
 }
 
 export async function recordSupportAudit(userId: string, condoId: string, action: string, collection?: string, documentId?: string): Promise<void> {
@@ -193,9 +215,10 @@ export async function recordSupportAudit(userId: string, condoId: string, action
          SELECT 1 FROM support_audit_events
          WHERE super_admin_user_id=? AND condo_id=? AND action=?
            AND COALESCE(collection_name,'')=COALESCE(?,'')
+           AND COALESCE(document_id,'')=COALESCE(?,'')
            AND created_at >= datetime('now','-1 minute')
        )`,
-      [randomBytes(16).toString('hex'), userId, condoId, action, collection ?? null, documentId ?? null, userId, condoId, action, collection ?? null]);
+      [randomBytes(16).toString('hex'), userId, condoId, action, collection ?? null, documentId ?? null, userId, condoId, action, collection ?? null, documentId ?? null]);
     return;
   }
   await tursoExecute(url, token,

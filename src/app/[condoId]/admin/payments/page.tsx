@@ -1844,7 +1844,7 @@ function TransitPaymentsComponent({ condoId }: { condoId: string }) {
                         });
                         liquidatedConcepts.push({
                             ownerId: beneficiary.ownerId,
-                            description: `${debt.description} (${beneficiary.street || ''} ${beneficiary.house || ''})`,
+                            description: `${debt.description} (${propertyLabel(beneficiary)})`,
                             amountUSD: debt.amountUSD,
                             period: `${monthsLocale[debt.month]} ${debt.year}`,
                             type: 'deuda'
@@ -1867,7 +1867,7 @@ function TransitPaymentsComponent({ condoId }: { condoId: string }) {
                         });
                         liquidatedConcepts.push({
                             ownerId: beneficiary.ownerId,
-                            description: `CUOTA ADELANTADA (${beneficiary.street || ''} ${beneficiary.house || ''})`,
+                            description: `CUOTA ADELANTADA (${propertyLabel(beneficiary)})`,
                             amountUSD: currentFee,
                             period: `${monthsLocale[month]} ${year}`, type: 'adelanto'
                         });

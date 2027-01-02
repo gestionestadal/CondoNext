@@ -10,6 +10,12 @@ export const dynamic = 'force-dynamic';
 
 const jsonError = (message: string, status = 400) => NextResponse.json({ error: message }, { status });
 
+async function recordPlatformAudit(url: string, token: string, userId: string, action: string, collection: string, documentId: string, condoId = 'platform') {
+  await tursoExecute(url, token,
+    'INSERT INTO support_audit_events(event_id,super_admin_user_id,condo_id,action,collection_name,document_id) VALUES(?,?,?,?,?,?)',
+    [randomUUID(), userId, condoId, action, collection, documentId]);
+}
+
 function sameOriginCheck(request: Request): void {
   const origin = request.headers.get('origin');
   const rawHost = request.headers.get('x-forwarded-host') || request.headers.get('host') || '';
@@ -82,6 +88,7 @@ export async function POST(request: Request) {
       if (!['USD','VES','EUR'].includes(currency)) return jsonError('Moneda no admitida.');
       const id = randomUUID();
       await tursoExecute(url, token, 'INSERT INTO saas_plans(plan_id,name,duration_months,price,currency,active) VALUES(?,?,?,?,?,1)', [id,name,duration,price,currency]);
+      await recordPlatformAudit(url, token, session.userId, 'saas.plan.created', 'saas_plans', id);
       return NextResponse.json({ ok: true, id }, { status: 201 });
     }
 
@@ -91,6 +98,7 @@ export async function POST(request: Request) {
       if (!planId) return jsonError('Plan inválido.');
       const result = await tursoExecute(url, token, 'UPDATE saas_plans SET active=?,updated_at=CURRENT_TIMESTAMP WHERE plan_id=?', [active,planId]);
       if (!result.rowsAffected) return jsonError('Plan no encontrado.',404);
+      await recordPlatformAudit(url, token, session.userId, 'saas.plan.toggled:' + (active ? 'active' : 'inactive'), 'saas_plans', planId);
       return NextResponse.json({ ok: true });
     }
 
@@ -103,27 +111,50 @@ export async function POST(request: Request) {
       const reference = String(body.reference || '').trim().slice(0,120);
       const notes = String(body.notes || '').trim().slice(0,1000);
       const paidAt = String(body.paidAt || new Date().toISOString().slice(0,10));
+      const parsedPaidAt = new Date(paidAt + 'T00:00:00.000Z');
       if (!condoId || !planId || !Number.isFinite(amount) || amount <= 0 || amount > 100000000 || !method || method.length > 80) return jsonError('Completa condominio, plan, monto y método de pago.');
       if (!['USD','VES','EUR'].includes(currency)) return jsonError('Moneda no admitida.');
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(paidAt) || Number.isNaN(Date.parse(paidAt+'T00:00:00Z'))) return jsonError('Fecha de pago inválida.');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(paidAt) || Number.isNaN(parsedPaidAt.getTime()) || parsedPaidAt.toISOString().slice(0,10) !== paidAt) return jsonError('Fecha de pago inválida.');
       const condo = await tursoExecute(url, token, 'SELECT display_name FROM condo_registry WHERE condo_id=? AND status=\'active\' LIMIT 1',[condoId]);
       if (!condo.rows.length) return jsonError('El condominio no existe o está suspendido.');
       const plan = await tursoExecute(url, token, 'SELECT name,duration_months FROM saas_plans WHERE plan_id=? AND active=1 LIMIT 1',[planId]);
       if (!plan.rows.length) return jsonError('El plan no existe o está inactivo.');
       const months = Number(plan.rows[0][1]);
-      const currentSubscription = await tursoExecute(url, token, "SELECT ends_at FROM condo_subscriptions WHERE condo_id=? AND status='active' ORDER BY ends_at DESC LIMIT 1", [condoId]);
-      const currentEnd = currentSubscription.rows[0]?.[0] ? String(currentSubscription.rows[0][0]).slice(0,10) : '';
-      const startAt = currentEnd && currentEnd > paidAt ? currentEnd : paidAt;
-      const end = new Date(startAt+'T00:00:00.000Z');
-      end.setUTCMonth(end.getUTCMonth()+months);
-      const endAt = end.toISOString().slice(0,10);
       const subscriptionId = randomUUID();
       const paymentId = randomUUID();
+
+      // La renovación se calcula dentro del mismo batch transaccional que
+      // vence la suscripción anterior e inserta la nueva. Así dos confirmaciones
+      // concurrentes no pueden basarse en la misma fecha anterior ni dejar dos
+      // suscripciones activas. El día se limita al último día del mes destino.
       await tursoBatch(url, token, [
-        { sql: "UPDATE condo_subscriptions SET status='expired',updated_at=CURRENT_TIMESTAMP WHERE condo_id=? AND status='active'", args: [condoId] },
-        { sql: "INSERT INTO condo_subscriptions(subscription_id,condo_id,plan_id,status,starts_at,ends_at,amount,currency,notes) VALUES(?,?,?,'active',?,?,?,?,?)", args: [subscriptionId,condoId,planId,startAt,endAt,amount,currency,notes || null] },
-        { sql: 'INSERT INTO subscription_payments(payment_id,condo_id,subscription_id,amount,currency,method,reference,paid_at,confirmed_by,notes) VALUES(?,?,?,?,?,?,?,?,?,?)', args: [paymentId,condoId,subscriptionId,amount,currency,method,reference || null,paidAt,session.email,notes || null] }
+        {
+          sql: `WITH previous AS (
+            SELECT CASE WHEN MAX(ends_at)>? THEN MAX(ends_at) ELSE ? END AS starts_at
+            FROM condo_subscriptions WHERE condo_id=? AND status='active' AND ends_at>?
+          ), target AS (
+            SELECT starts_at,
+              date(starts_at,'start of month',printf('+%d months',?)) AS target_month
+            FROM previous
+          )
+          INSERT INTO condo_subscriptions(subscription_id,condo_id,plan_id,status,starts_at,ends_at,amount,currency,notes)
+          SELECT ?,?,?, 'active', starts_at,
+            date(target_month,printf('+%d days',
+              min(CAST(strftime('%d',starts_at) AS INTEGER),
+                  CAST(strftime('%d',date(target_month,'+1 month','-1 day')) AS INTEGER))-1)),
+            ?,?,?
+          FROM target`,
+          args: [paidAt,paidAt,condoId,paidAt,months,subscriptionId,condoId,planId,amount,currency,notes || null]
+        },
+        { sql: "UPDATE condo_subscriptions SET status='expired',updated_at=CURRENT_TIMESTAMP WHERE condo_id=? AND status='active' AND subscription_id<>?", args: [condoId,subscriptionId] },
+        { sql: 'INSERT INTO subscription_payments(payment_id,condo_id,subscription_id,amount,currency,method,reference,paid_at,confirmed_by,notes) VALUES(?,?,?,?,?,?,?,?,?,?)', args: [paymentId,condoId,subscriptionId,amount,currency,method,reference || null,paidAt,session.email,notes || null] },
+        { sql: 'INSERT INTO support_audit_events(event_id,super_admin_user_id,condo_id,action,collection_name,document_id) VALUES(?,?,?,?,?,?)', args: [randomUUID(),session.userId,condoId,'saas.subscription.payment.confirmed','subscription_payments',paymentId] }
       ]);
+      const savedSubscription = await tursoExecute(url, token,
+        'SELECT ends_at FROM condo_subscriptions WHERE subscription_id=? AND condo_id=? LIMIT 1',
+        [subscriptionId,condoId]);
+      if (!savedSubscription.rows.length) throw new Error('La renovación se registró, pero no se pudo confirmar su fecha de vencimiento.');
+      const endAt = String(savedSubscription.rows[0][0]).slice(0,10);
       return NextResponse.json({ ok: true, subscriptionId, paymentId, endsAt: endAt }, { status: 201 });
     }
 
@@ -133,6 +164,7 @@ export async function POST(request: Request) {
       if (!subscriptionId || !['cancelled','expired'].includes(status)) return jsonError('Estado de suscripción inválido.');
       const result = await tursoExecute(url, token, 'UPDATE condo_subscriptions SET status=?,updated_at=CURRENT_TIMESTAMP WHERE subscription_id=?', [status,subscriptionId]);
       if (!result.rowsAffected) return jsonError('Suscripción no encontrada.',404);
+      await recordPlatformAudit(url, token, session.userId, 'saas.subscription.status:' + status, 'condo_subscriptions', subscriptionId);
       return NextResponse.json({ ok: true });
     }
 
@@ -142,6 +174,7 @@ export async function POST(request: Request) {
       if (!contactId || !['lead','contacted','proposal','customer','lost'].includes(stage)) return jsonError('Etapa CRM inválida.');
       const result = await tursoExecute(url, token, 'UPDATE crm_contacts SET stage=?,updated_at=CURRENT_TIMESTAMP WHERE contact_id=?', [stage,contactId]);
       if (!result.rowsAffected) return jsonError('Contacto no encontrado.',404);
+      await recordPlatformAudit(url, token, session.userId, 'saas.crm.contact.stage:' + stage, 'crm_contacts', contactId);
       return NextResponse.json({ ok: true });
     }
 
@@ -158,6 +191,7 @@ export async function POST(request: Request) {
       }
       const id = randomUUID();
       await tursoExecute(url, token, 'INSERT INTO support_tickets(ticket_id,condo_id,subject,description,priority,status) VALUES(?,?,?,?,?,\'open\')', [id,condoId || null,subject,description,priority]);
+      await recordPlatformAudit(url, token, session.userId, 'saas.support.ticket.created', 'support_tickets', id, condoId || 'platform');
       return NextResponse.json({ ok: true, id }, { status: 201 });
     }
 
@@ -167,6 +201,7 @@ export async function POST(request: Request) {
       if (!ticketId || !['open','in_progress','resolved','closed'].includes(status)) return jsonError('Estado de caso inválido.');
       const result = await tursoExecute(url, token, 'UPDATE support_tickets SET status=?,updated_at=CURRENT_TIMESTAMP WHERE ticket_id=?', [status,ticketId]);
       if (!result.rowsAffected) return jsonError('Caso no encontrado.',404);
+      await recordPlatformAudit(url, token, session.userId, 'saas.support.ticket.status:' + status, 'support_tickets', ticketId);
       return NextResponse.json({ ok: true });
     }
 
@@ -182,6 +217,7 @@ export async function POST(request: Request) {
       if (!['lead','contacted','proposal','customer','lost'].includes(stage)) return jsonError('Etapa CRM inválida.');
       const id = randomUUID();
       await tursoExecute(url, token, 'INSERT INTO crm_contacts(contact_id,name,email,phone,company,stage,notes) VALUES(?,?,?,?,?,?,?)', [id,name,email || null,phone || null,company || null,stage,notes || null]);
+      await recordPlatformAudit(url, token, session.userId, 'saas.crm.contact.created', 'crm_contacts', id);
       return NextResponse.json({ ok: true, id }, { status: 201 });
     }
 

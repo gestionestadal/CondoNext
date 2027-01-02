@@ -17,6 +17,7 @@ Configura individualmente en Vercel:
 
 - `TURSO_DATABASE_URL` y `TURSO_AUTH_TOKEN`: base principal del proyecto.
 - `TURSO_REGISTRY_DATABASE_URL` y `TURSO_REGISTRY_AUTH_TOKEN`: registro central dedicado. En una instalación SaaS se recomienda mantenerlo separado de las bases tenant.
+- Si el registro es dedicado y todavía existe algún condominio heredado con `database_url/database_token = shared-registry`, `TURSO_DATABASE_URL` y `TURSO_AUTH_TOKEN` deben apuntar explícitamente a la antigua base compartida. Sin esas dos variables, el acceso, la migración y la eliminación de esos tenants se bloquean de forma segura; nunca se usa el registro dedicado como sustituto.
 - `SESSION_SECRET`: secreto aleatorio propio de cada despliegue, mínimo 32 caracteres.
 - `TURSO_CREDENTIALS_ENCRYPTION_KEY`: clave base64 de 32 bytes, distinta por entorno.
 - `TURSO_API_TOKEN`, `TURSO_ORG`, `TURSO_GROUP`: necesarios para aprovisionar automáticamente una base Turso por condominio.

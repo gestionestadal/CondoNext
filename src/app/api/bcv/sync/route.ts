@@ -10,6 +10,8 @@ import {
 import { blockIfDemoReadOnly } from '@/lib/edition-guard';
 
 export const runtime = 'nodejs';
+// El límite de ejecución queda por debajo del TTL de leases/bloqueos (10 min).
+export const maxDuration = 300;
 export const dynamic = 'force-dynamic';
 
 function isValidCronRequest(request: Request): boolean {

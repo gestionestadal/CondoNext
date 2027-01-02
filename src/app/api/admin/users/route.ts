@@ -4,8 +4,11 @@ import { ensureTenantSchema, ensureTursoRegistrySchema, findCondoDatabase, getTu
 import { tursoExecute } from '@/lib/turso/http';
 import { hashPassword, requireAdminSession, getSupportContext, recordSupportAudit } from '@/lib/turso/session';
 import { blockIfDemoReadOnly } from '@/lib/edition-guard';
+import { acquireCondoWriteLease } from '@/lib/turso/tenant-write-lease';
 
 export const runtime = 'nodejs';
+// El límite de ejecución queda por debajo del TTL de leases/bloqueos (10 min).
+export const maxDuration = 300;
 
 function sameOriginCheck(request: Request): void {
   const origin = request.headers.get('origin');
@@ -24,6 +27,7 @@ function sameOriginCheck(request: Request): void {
 export async function POST(request: Request) {
   const blocked = blockIfDemoReadOnly();
   if (blocked) return blocked;
+  let releaseLease: (() => Promise<void>) | null = null;
   try {
     sameOriginCheck(request);
     const session = await requireAdminSession();
@@ -66,6 +70,9 @@ export async function POST(request: Request) {
     if (!tenant) {
       return NextResponse.json({ error: 'No se encontró el condominio.' }, { status: 404 });
     }
+    // Adquirir el bloqueo antes de cualquier operación sobre la base tenant,
+    // incluida la preparación del esquema, para excluir migraciones/eliminaciones.
+    releaseLease = await acquireCondoWriteLease(condoId);
     await ensureTenantSchema(tenant);
 
     const userId = randomUUID();
@@ -146,7 +153,7 @@ export async function POST(request: Request) {
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
-    const status = message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : 500;
+    const status = message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : message === 'CONDO_LIFECYCLE_LOCKED' || message.includes('no está activa') ? 409 : 500;
     return NextResponse.json(
       {
         error:
@@ -158,12 +165,15 @@ export async function POST(request: Request) {
       },
       { status }
     );
+  } finally {
+    await releaseLease?.().catch(() => undefined);
   }
 }
 
 export async function DELETE(request: Request) {
   const blocked = blockIfDemoReadOnly();
   if (blocked) return blocked;
+  let releaseLease: (() => Promise<void>) | null = null;
   try {
     sameOriginCheck(request);
     const session = await requireAdminSession();
@@ -199,6 +209,7 @@ export async function DELETE(request: Request) {
     if (!tenant) {
       return NextResponse.json({ error: 'No se encontró la base de datos del condominio; la cuenta permanece intacta.' }, { status: 404 });
     }
+    releaseLease = await acquireCondoWriteLease(targetCondoId);
     await ensureTenantSchema(tenant);
 
     if (account.rows.length) {
@@ -243,7 +254,7 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ ok: true, userId });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
-    const status = message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : 500;
+    const status = message === 'UNAUTHORIZED' ? 401 : message === 'FORBIDDEN' ? 403 : message === 'CONDO_LIFECYCLE_LOCKED' || message.includes('no está activa') ? 409 : 500;
     return NextResponse.json(
       {
         error:
@@ -255,5 +266,7 @@ export async function DELETE(request: Request) {
       },
       { status }
     );
+  } finally {
+    await releaseLease?.().catch(() => undefined);
   }
 }

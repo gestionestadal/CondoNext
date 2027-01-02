@@ -201,8 +201,13 @@ export async function migrateLegacyCondoDatabase(input: { condoId: string; displ
     throw new Error('El condominio no utiliza el almacenamiento compartido heredado.');
   }
 
-  const sourceUrl = process.env.TURSO_DATABASE_URL?.trim() || registry.url;
-  const sourceToken = process.env.TURSO_AUTH_TOKEN?.trim() || registry.token;
+  const configuredSourceUrl = process.env.TURSO_DATABASE_URL?.trim() || '';
+  const configuredSourceToken = process.env.TURSO_AUTH_TOKEN?.trim() || '';
+  if (registry.dedicatedRegistry && (!configuredSourceUrl || !configuredSourceToken)) {
+    throw new Error('La migración de almacenamiento compartido requiere TURSO_DATABASE_URL y TURSO_AUTH_TOKEN además del registro dedicado.');
+  }
+  const sourceUrl = configuredSourceUrl || registry.url;
+  const sourceToken = configuredSourceToken || registry.token;
   if (!sourceUrl || !sourceToken) throw new Error('No se pudo resolver la base Turso compartida de origen.');
   await ensureTenantSchema({ databaseUrl: sourceUrl, databaseToken: sourceToken });
 
@@ -239,7 +244,7 @@ export async function migrateLegacyCondoDatabase(input: { condoId: string; displ
     // Se bloquean nuevas solicitudes antes de entrar aquí y se deja finalizar
     // cualquier escritura que ya estuviera en curso.
     await new Promise(resolve => setTimeout(resolve, 1500));
-    const scope = 'condominios/' + condoId + '/%';
+    const scopePrefix = 'condominios/' + condoId + '/';
     const digest = (rows: unknown[][]) => {
       const hash = createHash('sha256');
       for (const row of rows) hash.update(JSON.stringify(row) + String.fromCharCode(10));
@@ -250,8 +255,8 @@ export async function migrateLegacyCondoDatabase(input: { condoId: string; displ
     let offset = 0;
     while (true) {
       const page = await tursoExecute(sourceUrl, sourceToken,
-        "SELECT collection_name,document_id,document_json,created_at,updated_at,version FROM app_documents WHERE (collection_name='condominios' AND document_id=?) OR collection_name LIKE ? ORDER BY collection_name,document_id LIMIT 100 OFFSET ?",
-        [condoId, scope, offset]);
+        "SELECT collection_name,document_id,document_json,created_at,updated_at,version FROM app_documents WHERE (collection_name='condominios' AND document_id=?) OR substr(collection_name,1,length(?))=? ORDER BY collection_name,document_id LIMIT 100 OFFSET ?",
+        [condoId, scopePrefix, scopePrefix, offset]);
       sourceRows.push(...page.rows);
       if (page.rows.length < 100) break;
       offset += page.rows.length;
@@ -277,8 +282,8 @@ export async function migrateLegacyCondoDatabase(input: { condoId: string; displ
       let cursor = 0;
       while (true) {
         const page = await tursoExecute(databaseUrl, databaseToken,
-          "SELECT collection_name,document_id,document_json,created_at,updated_at,version FROM app_documents WHERE (collection_name='condominios' AND document_id=?) OR collection_name LIKE ? ORDER BY collection_name,document_id LIMIT 100 OFFSET ?",
-          [condoId, scope, cursor]);
+          "SELECT collection_name,document_id,document_json,created_at,updated_at,version FROM app_documents WHERE (collection_name='condominios' AND document_id=?) OR substr(collection_name,1,length(?))=? ORDER BY collection_name,document_id LIMIT 100 OFFSET ?",
+          [condoId, scopePrefix, scopePrefix, cursor]);
         rows.push(...page.rows);
         if (page.rows.length < 100) break;
         cursor += page.rows.length;
@@ -311,6 +316,15 @@ export async function migrateLegacyCondoDatabase(input: { condoId: string; displ
         args: [randomUUID(), input.superAdminUserId, condoId, 'saas.condo.migration.completed', 'condo_registry', condoId],
       },
     ]);
+
+    // El lote es atómico, pero tursoBatch no expone affected_row_count por paso.
+    // Confirmar que el registro realmente apunta al destino antes de declarar éxito.
+    const committed = await tursoExecute(registry.url, registry.token,
+      'SELECT condo_id FROM condo_registry WHERE condo_id=? AND database_url=? AND status=? LIMIT 1',
+      [condoId, targetUrl, input.restoreStatus]);
+    if (!committed.rows.length) {
+      throw new Error('La migración no pudo confirmar el cambio del registro; se conserva el almacenamiento original.');
+    }
 
     return { databaseName: name, documents: sourceRows.length };
   } catch (error) {

@@ -151,11 +151,22 @@ const getOwnerPaymentAmount = (payment: Payment, ownerId: string): number =>
 const getSortKeys = (owner: { properties: string }) => {
     const firstProp = owner.properties ? owner.properties.split(',')[0] || '' : '';
     const parts = firstProp.split(' · ');
-    const location = parts[0] || 'N/A';
-    const unit = parts[1] || 'N/A';
-    const streetNum = parseInt(location.match(/\d+/)?.[0] || '99999');
-    const houseNum = parseInt(unit.match(/\d+/)?.[0] || '99999');
-    return { streetNum, houseNum };
+    const location = (parts[0] || 'N/A').trim();
+    const unit = (parts[1] || 'N/A').trim();
+    const streetNum = parseInt(location.match(/\d+/)?.[0] || '99999', 10);
+    const houseNum = parseInt(unit.match(/\d+/)?.[0] || '99999', 10);
+    return { streetNum, houseNum, location, unit };
+};
+
+const comparePropertySortKeys = (
+    a: { streetNum: number; houseNum: number; location: string; unit: string },
+    b: { streetNum: number; houseNum: number; location: string; unit: string }
+) => {
+    if (a.streetNum !== b.streetNum) return a.streetNum - b.streetNum;
+    const locationOrder = a.location.localeCompare(b.location, 'es', { numeric: true, sensitivity: 'base' });
+    if (locationOrder !== 0) return locationOrder;
+    if (a.houseNum !== b.houseNum) return a.houseNum - b.houseNum;
+    return a.unit.localeCompare(b.unit, 'es', { numeric: true, sensitivity: 'base' });
 };
 
 const years = Array.from({ length: 10 }, (_, i) => new Date().getFullYear() - i).map(String);
@@ -178,8 +189,7 @@ const buildIntegralReportData = (
         })
         .sort((a, b) => {
             // Ordenamiento por Calle (1-8) y luego por Casa (1-N)
-            if (a.sortKeys.streetNum !== b.sortKeys.streetNum) return a.sortKeys.streetNum - b.sortKeys.streetNum;
-            return a.sortKeys.houseNum - b.sortKeys.houseNum;
+            return comparePropertySortKeys(a.sortKeys, b.sortKeys);
         });
 
     return sortedOwners.map(owner => {
@@ -269,8 +279,9 @@ const buildIntegralReportData = (
             return true;
         });
         
-        // Cada pago puede distribuirse entre varios propietarios. El reporte
-        // individual debe sumar únicamente la parte asignada a este propietario.
+        // Cada pago puede distribuirse entre varios propietarios. Para el reporte
+        // individual se suma únicamente la parte asignada a este propietario,
+        // incluso si tiene varias propiedades/beneficiarios en el mismo pago.
         const ownerPaymentAmounts = ownerPayments.map(payment => ({
             payment,
             amount: getOwnerPaymentAmount(payment, owner.id)
@@ -324,7 +335,7 @@ type LastPaidReportRow = {
     name: string;
     properties: string;
     lastPaidMonth: string;
-    sortKeys: { streetNum: number; houseNum: number; };
+    sortKeys: { streetNum: number; houseNum: number; location: string; unit: string; };
 };
 
 type BalanceOwner = {
@@ -332,7 +343,7 @@ type BalanceOwner = {
     name: string;
     properties: string;
     balance: number;
-    sortKeys: { streetNum: number; houseNum: number; };
+    sortKeys: { streetNum: number; houseNum: number; location: string; unit: string; };
 };
 
 type PaymentWithDebts = Payment & {
@@ -535,8 +546,7 @@ export default function ReportsPage() {
                  const sortKeys = getSortKeys(ownerData);
                  return {...ownerData, sortKeys}
             }).sort((a,b) => {
-                if (a.sortKeys.streetNum !== b.sortKeys.streetNum) return a.sortKeys.streetNum - b.sortKeys.streetNum;
-                return a.sortKeys.houseNum - b.sortKeys.houseNum;
+                return comparePropertySortKeys(a.sortKeys, b.sortKeys);
             });
 
             setBalanceOwners(balanceReportData);
@@ -586,8 +596,7 @@ export default function ReportsPage() {
                 return { ...owner, sortKeys, propertiesString };
             })
             .sort((a, b) => {
-                if (a.sortKeys.streetNum !== b.sortKeys.streetNum) return a.sortKeys.streetNum - b.sortKeys.streetNum;
-                return a.sortKeys.houseNum - b.sortKeys.houseNum;
+                return comparePropertySortKeys(a.sortKeys, b.sortKeys);
             });
 
         return sortedOwners.map(owner => {
@@ -648,10 +657,9 @@ export default function ReportsPage() {
                 if (a[delinquencySortConfig.key] > b[delinquencySortConfig.key]) return delinquencySortConfig.direction === 'asc' ? 1 : -1;
             }
            
-            if (a.sortKeys.streetNum !== b.sortKeys.streetNum) return a.sortKeys.streetNum - b.sortKeys.streetNum;
-            if (a.sortKeys.houseNum !== b.sortKeys.houseNum) return a.sortKeys.houseNum - b.sortKeys.houseNum;
-
-            return a.name.localeCompare(b.name);
+            const propertyOrder = comparePropertySortKeys(a.sortKeys, b.sortKeys);
+            if (propertyOrder !== 0) return propertyOrder;
+            return a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
         });
 
         return ownersCopy;
@@ -765,13 +773,13 @@ export default function ReportsPage() {
 
         const paymentsWithDebts: PaymentWithDebts[] = [];
         for (const payment of allApprovedPayments) {
-            const liquidatedDebts = allDebts.filter(d => d.paymentId === payment.id && d.ownerId === owner.id)
+            const liquidatedDebts = allDebts.filter(d => d.paymentId === payment.id)
                 .sort((a,b) => a.year - b.year || a.month - b.month);
             
             paymentsWithDebts.push({
                 ...payment,
                 ownerAmount: getOwnerPaymentAmount(payment, owner.id),
-                liquidatedDebts,
+                liquidatedDebts: liquidatedDebts.filter(debt => debt.ownerId === owner.id),
             });
         }
         
@@ -1183,7 +1191,7 @@ export default function ReportsPage() {
 
         doc.text(`${companyInfo.name} | ${companyInfo.rif}`, margin, margin + 25);
         doc.text(`Propietario: ${selectedIndividual.name}`, margin, margin + 30);
-        doc.text(`Propiedad(es): ${(selectedIndividual.properties || []).map(p => `${p.street}-${p.house}`).join(', ')}`, margin, margin + 35);
+        doc.text(`Propiedad(es): ${(selectedIndividual.properties || []).map(p => formatProperty(p, propertyStructure)).join(', ')}`, margin, margin + 35);
 
         let startY = margin + 45;
 
@@ -1258,7 +1266,7 @@ export default function ReportsPage() {
         doc.setFontSize(10).setFont('helvetica', 'bold').text(companyInfo.name, margin + 25, margin + 8);
         doc.setFontSize(8).setFont('helvetica', 'normal').text(companyInfo.rif, margin + 25, margin + 13);
         doc.setFontSize(8).setFont('helvetica', 'normal').text(`Propietario: ${selectedStatementOwner.name}`, margin + 25, margin + 18);
-        doc.setFontSize(8).setFont('helvetica', 'normal').text(`Propiedad(es): ${(selectedStatementOwner.properties || []).map(p => `${p.street} - ${p.house}`).join(', ')}`, margin + 25, margin + 23);
+        doc.setFontSize(8).setFont('helvetica', 'normal').text(`Propiedad(es): ${(selectedStatementOwner.properties || []).map(p => formatProperty(p, propertyStructure)).join(', ')}`, margin + 25, margin + 23);
 
         doc.setFontSize(16).setFont('helvetica', 'bold').text('ESTADO DE CUENTA', pageWidth - margin, margin + 15, { align: 'right' });
         const dateText = `Fecha: ${format(new Date(), "dd/MM/yyyy 'a las' HH:mm:ss")}`;
@@ -1667,7 +1675,7 @@ export default function ReportsPage() {
                                         <div className="flex justify-between items-start">
                                             <div>
                                                 <CardTitle>{selectedIndividual.name}</CardTitle>
-                                                <CardDescription>{(selectedIndividual.properties || []).map(p => `${p.street} - ${p.house}`).join(', ')}</CardDescription>
+                                                <CardDescription>{(selectedIndividual.properties || []).map(p => formatProperty(p, propertyStructure)).join(', ')}</CardDescription>
                                             </div>
                                             <div className="flex gap-2">
                                                 <Button variant="outline" onClick={() => handleExportIndividual('pdf')}><FileText className="mr-2 h-4 w-4" /> Exportar PDF</Button>
@@ -1793,7 +1801,7 @@ export default function ReportsPage() {
                                                 <div>
                                                     <p className="font-bold">{companyInfo?.name} | {companyInfo?.rif}</p>
                                                     <p className="text-sm">Propietario: {selectedStatementOwner.name}</p>
-                                                    <p className="text-sm">Propiedad(es): {(selectedStatementOwner.properties || []).map(p => `${p.street} - ${p.house}`).join(', ')}</p>
+                                                    <p className="text-sm">Propiedad(es): {(selectedStatementOwner.properties || []).map(p => formatProperty(p, propertyStructure)).join(', ')}</p>
                                                 </div>
                                             </div>
                                             <div className="text-right">

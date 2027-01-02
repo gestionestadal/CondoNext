@@ -167,8 +167,13 @@ export async function findCondoDatabase(condoId: string): Promise<CondoDatabaseR
   }
   if (databaseUrl === SHARED_REGISTRY_MARKER && databaseToken === SHARED_REGISTRY_MARKER) {
     // Los tenants heredados viven en la base principal; el registro SaaS puede estar separado.
-    const sharedUrl = process.env.TURSO_DATABASE_URL?.trim() || config.url;
-    const sharedToken = process.env.TURSO_AUTH_TOKEN?.trim() || config.token;
+    const configuredSharedUrl = process.env.TURSO_DATABASE_URL?.trim() || '';
+    const configuredSharedToken = process.env.TURSO_AUTH_TOKEN?.trim() || '';
+    if (config.dedicatedRegistry && (!configuredSharedUrl || !configuredSharedToken)) {
+      throw new Error('El condominio utiliza almacenamiento compartido heredado, pero faltan TURSO_DATABASE_URL y TURSO_AUTH_TOKEN. Se bloqueó el acceso para evitar consultar o modificar la base de registro equivocada.');
+    }
+    const sharedUrl = configuredSharedUrl || config.url;
+    const sharedToken = configuredSharedToken || config.token;
     return {
       condoId: String(storedId),
       displayName: String(displayName),
