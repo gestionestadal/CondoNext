@@ -17,11 +17,20 @@ export async function waitForCondoWritersToDrain(options: WriterDrainOptions): P
   const now = options.now ?? Date.now;
   const sleep = options.sleep ?? ((milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
   let released = false;
+  let releasePromise: Promise<void> | null = null;
 
   const releaseOnce = async () => {
     if (released) return;
-    released = true;
-    await options.releaseLock();
+    if (!releasePromise) {
+      releasePromise = options.releaseLock()
+        .then(() => { released = true; })
+        .catch((error) => {
+          // A failed network request must remain retryable by the caller.
+          releasePromise = null;
+          throw error;
+        });
+    }
+    await releasePromise;
   };
 
   const deadline = now() + timeoutMs;
