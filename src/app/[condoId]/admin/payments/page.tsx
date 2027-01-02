@@ -973,10 +973,12 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                 return;
             }
             
-            // Obtener el nombre de todos los beneficiarios
-            const beneficiaryNames = payment.beneficiaries.map(b => b.ownerName).join(', ');
-            const firstBeneficiary = payment.beneficiaries[0];
-            const property = propertyLabel(firstBeneficiary);
+            // Consolidar nombres y propiedades para evitar duplicados cuando un propietario
+            // participa con varias líneas o inmuebles en el mismo pago.
+            const uniqueBeneficiaries = Array.from(new Map(payment.beneficiaries.map(b => [b.ownerId, b])).values());
+            const beneficiaryNames = uniqueBeneficiaries.map(b => b.ownerName).join(', ');
+            const propertyLabels = [...new Set(payment.beneficiaries.map(b => propertyLabel(b)).filter(label => label !== 'Sin ubicación'))];
+            const property = propertyLabels.length > 0 ? propertyLabels.join(' / ') : 'N/A';
             
             const data = {
                 condoName: localCompanyInfo.name || 'CONDOMINIO',
