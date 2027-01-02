@@ -742,12 +742,11 @@ function VerificationComponent({ condoId }: { condoId: string }) {
             if (!beneficiary) return;
 
             const isDol = (payment.paymentMethod || '').includes('usd') || (payment.paymentMethod || '').includes('dolares');
-            const saldoAnteriorBs = payment.previousBalances?.[ownerId] ?? 0;
-            const montoRecibidoBs = ownerBeneficiaries.reduce(
-                (sum, item) => sum + (isDol ? item.amount * payment.exchangeRate : item.amount),
-                0
-            );
-            const totalDisponibleBs = saldoAnteriorBs + montoRecibidoBs;
+            const rate = Number.isFinite(payment.exchangeRate) && payment.exchangeRate > 0 ? payment.exchangeRate : 1;
+            const storedPreviousBalanceBs = payment.previousBalances?.[ownerId] ?? 0;
+            const saldoAnterior = isDol ? storedPreviousBalanceBs / rate : storedPreviousBalanceBs;
+            const montoRecibido = ownerBeneficiaries.reduce((sum, item) => sum + item.amount, 0);
+            const totalDisponible = saldoAnterior + montoRecibido;
 
             const ownerSnap = await getDoc(doc(db, 'condominios', condoId, ownersCollectionName, ownerId));
             const ownerData = ownerSnap.exists() ? ownerSnap.data() : null;
@@ -784,14 +783,16 @@ function VerificationComponent({ condoId }: { condoId: string }) {
             }
 
             const totalDeudasLiquidadasUSD = deudasLiquidadas.reduce((sum, c) => sum + c.amountUSD, 0);
-            const totalAbonadoEnDeudasBs = totalDeudasLiquidadasUSD * payment.exchangeRate;
-            const saldoActualBs = payment.currentBalances?.[ownerId] ?? Math.max(0, totalDisponibleBs - totalAbonadoEnDeudasBs);
-            const excedenteBs = totalDisponibleBs - totalAbonadoEnDeudasBs;
-            const tieneExcedente = excedenteBs > 0.01;
+            const totalAbonado = isDol ? totalDeudasLiquidadasUSD : totalDeudasLiquidadasUSD * rate;
+            const storedCurrentBalanceBs = payment.currentBalances?.[ownerId] ??
+                Math.max(0, storedPreviousBalanceBs + ownerBeneficiaries.reduce((sum, item) => sum + (isDol ? item.amount * rate : item.amount), 0) - totalDeudasLiquidadasUSD * rate);
+            const saldoActual = isDol ? storedCurrentBalanceBs / rate : storedCurrentBalanceBs;
+            const excedente = totalDisponible - totalAbonado;
+            const tieneExcedente = excedente > 0.01;
 
             // CONSTRUIR TABLA DE CONCEPTOS
             const conceptosTabla: any[] = deudasLiquidadas.map(c => {
-                const montoEnBs = c.amountUSD * payment.exchangeRate;
+                const montoEnBs = c.amountUSD * rate;
                 return [
                     c.period,
                     c.description.toUpperCase(),
@@ -805,7 +806,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                     'REMANENTE',
                     'EXCEDENTE APLICADO A SALDO A FAVOR',
                     '',
-                    formatCurrency(excedenteBs)
+                    formatCurrency(excedente)
                 ]);
             }
 
@@ -823,11 +824,11 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                 reference: payment.reference || 'N/A',
                 date: format(pDate, 'dd/MM/yyyy'),
                 rate: formatCurrency(payment.exchangeRate),
-                receivedAmount: formatCurrency(montoRecibidoBs),
-                totalDebtPaid: formatCurrency(totalAbonadoEnDeudasBs),
-                prevBalance: formatCurrency(saldoAnteriorBs),
-                totalAvailable: formatCurrency(totalDisponibleBs),
-                currentBalance: formatCurrency(saldoActualBs),
+                receivedAmount: formatCurrency(montoRecibido),
+                totalDebtPaid: formatCurrency(totalAbonado),
+                prevBalance: formatCurrency(saldoAnterior),
+                totalAvailable: formatCurrency(totalDisponible),
+                currentBalance: formatCurrency(saldoActual),
                 observations: payment.observations || 'Pago verificado y aplicado por la administración.',
                 concepts: conceptosTabla
             };
@@ -854,12 +855,11 @@ function VerificationComponent({ condoId }: { condoId: string }) {
             if (!beneficiary) return;
 
             const isDol = (payment.paymentMethod || '').includes('usd') || (payment.paymentMethod || '').includes('dolares');
-            const saldoAnteriorBs = payment.previousBalances?.[ownerId] ?? 0;
-            const montoRecibidoBs = ownerBeneficiaries.reduce(
-                (sum, item) => sum + (isDol ? item.amount * payment.exchangeRate : item.amount),
-                0
-            );
-            const totalDisponibleBs = saldoAnteriorBs + montoRecibidoBs;
+            const rate = Number.isFinite(payment.exchangeRate) && payment.exchangeRate > 0 ? payment.exchangeRate : 1;
+            const storedPreviousBalanceBs = payment.previousBalances?.[ownerId] ?? 0;
+            const saldoAnterior = isDol ? storedPreviousBalanceBs / rate : storedPreviousBalanceBs;
+            const montoRecibido = ownerBeneficiaries.reduce((sum, item) => sum + item.amount, 0);
+            const totalDisponible = saldoAnterior + montoRecibido;
 
             const ownerSnap = await getDoc(doc(db, 'condominios', condoId, ownersCollectionName, ownerId));
             const ownerData = ownerSnap.exists() ? ownerSnap.data() : null;
@@ -896,13 +896,15 @@ function VerificationComponent({ condoId }: { condoId: string }) {
             }
 
             const totalDeudasLiquidadasUSD = deudasLiquidadas.reduce((sum, c) => sum + c.amountUSD, 0);
-            const totalAbonadoEnDeudasBs = totalDeudasLiquidadasUSD * payment.exchangeRate;
-            const saldoActualBs = payment.currentBalances?.[ownerId] ?? Math.max(0, totalDisponibleBs - totalAbonadoEnDeudasBs);
-            const excedenteBs = totalDisponibleBs - totalAbonadoEnDeudasBs;
-            const tieneExcedente = excedenteBs > 0.01;
+            const totalAbonado = isDol ? totalDeudasLiquidadasUSD : totalDeudasLiquidadasUSD * rate;
+            const storedCurrentBalanceBs = payment.currentBalances?.[ownerId] ??
+                Math.max(0, storedPreviousBalanceBs + ownerBeneficiaries.reduce((sum, item) => sum + (isDol ? item.amount * rate : item.amount), 0) - totalDeudasLiquidadasUSD * rate);
+            const saldoActual = isDol ? storedCurrentBalanceBs / rate : storedCurrentBalanceBs;
+            const excedente = totalDisponible - totalAbonado;
+            const tieneExcedente = excedente > 0.01;
 
             const conceptosTabla: any[] = deudasLiquidadas.map(c => {
-                const montoEnBs = c.amountUSD * payment.exchangeRate;
+                const montoEnBs = c.amountUSD * rate;
                 return [
                     c.period,
                     c.description.toUpperCase(),
@@ -916,7 +918,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                     'REMANENTE',
                     'EXCEDENTE APLICADO A SALDO A FAVOR',
                     '',
-                    formatCurrency(excedenteBs)
+                    formatCurrency(excedente)
                 ]);
             }
 
@@ -933,11 +935,11 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                 reference: payment.reference || 'N/A',
                 date: format(pDate, 'dd/MM/yyyy'),
                 rate: formatCurrency(payment.exchangeRate),
-                receivedAmount: formatCurrency(montoRecibidoBs),
-                totalDebtPaid: formatCurrency(totalAbonadoEnDeudasBs),
-                prevBalance: formatCurrency(saldoAnteriorBs),
-                totalAvailable: formatCurrency(totalDisponibleBs),
-                currentBalance: formatCurrency(saldoActualBs),
+                receivedAmount: formatCurrency(montoRecibido),
+                totalDebtPaid: formatCurrency(totalAbonado),
+                prevBalance: formatCurrency(saldoAnterior),
+                totalAvailable: formatCurrency(totalDisponible),
+                currentBalance: formatCurrency(saldoActual),
                 observations: payment.observations || 'Pago verificado y aplicado por la administración.',
                 concepts: conceptosTabla
             };
