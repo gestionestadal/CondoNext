@@ -43,6 +43,7 @@ import {
 import { generatePaymentReceipt, generateCashReceipt } from '@/lib/pdf-generator';
 import { downloadPDF } from '@/lib/print-pdf';
 import Decimal from 'decimal.js';
+import { consolidateOrdinaryLines, consolidateExtraordinaryLines, paymentPropertyKey, resolveOrdinaryDebtProperty } from '@/lib/payment-beneficiary-consolidation';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Separator } from '@/components/ui/separator';
 import { uploadToImgbb } from '@/lib/imgbb';
@@ -186,6 +187,77 @@ function VerificationComponent({ condoId }: { condoId: string }) {
             if (!condoId) return;
             setIsVerifying(true);
             try {
+                // Resolver la propiedad de cada línea ordinaria usando el registro real del propietario.
+                const ordinarySourceLines = payment.beneficiaries.filter(b => !b.category || b.category === 'ordinaria');
+                const ownerProperties = new Map<string, Property[]>();
+                const ownerPropertyVersions = new Map<string, number>();
+                for (const ownerId of [...new Set(ordinarySourceLines.map(b => b.ownerId))]) {
+                    const ownerSnap = await getDoc(doc(db, 'condominios', condoId, ownersCollectionName, ownerId));
+                    if (!ownerSnap.exists()) throw new Error('PAYMENT_OWNER_NOT_FOUND');
+                    const properties = Array.isArray(ownerSnap.data().properties) ? ownerSnap.data().properties : [];
+                    ownerProperties.set(ownerId, properties);
+                    ownerPropertyVersions.set(ownerId, ownerSnap.version);
+                }
+                const resolvedOrdinaryLines = ordinarySourceLines.map(beneficiary => {
+                    const explicitProperty = {
+                        street: beneficiary.street || '',
+                        house: beneficiary.house || '',
+                        tower: beneficiary.tower || '',
+                        building: beneficiary.building || '',
+                        apartment: beneficiary.apartment || '',
+                    };
+                    const properties = ownerProperties.get(beneficiary.ownerId) || [];
+                    const hasExplicitProperty = paymentPropertyKey(explicitProperty) !== 'unassigned';
+                    const property = hasExplicitProperty
+                        ? explicitProperty
+                        : resolveOrdinaryDebtProperty(undefined, properties);
+                    if (hasExplicitProperty && properties.length > 0 &&
+                        !properties.some(ownerProperty => paymentPropertyKey(ownerProperty) === paymentPropertyKey(property))) {
+                        throw new Error('PAYMENT_PROPERTY_NOT_OWNED');
+                    }
+                    return { ...beneficiary, property };
+                });
+
+                // Consolidar líneas repetidas antes de preparar lecturas o iniciar la transacción.
+                const ordinaryGroups = consolidateOrdinaryLines(resolvedOrdinaryLines);
+                const extraordinaryGroups = consolidateExtraordinaryLines(
+                    payment.beneficiaries
+                        .filter(b => b.category === 'extraordinaria')
+                        .map(b => ({
+                            ...b,
+                            extraordinaryDebtId: b.extraordinaryDebtId || '',
+                            isOwn: b.isOwn,
+                        }))
+                );
+
+                const approvalBeneficiaries = [
+                    ...ordinaryGroups.map(group => ({
+                        ...group.lines[0],
+                        amount: group.amount,
+                        street: group.property.street || '',
+                        house: group.property.house || '',
+                        tower: group.property.tower || '',
+                        building: group.property.building || '',
+                        apartment: group.property.apartment || '',
+                        category: 'ordinaria',
+                    })),
+                    ...extraordinaryGroups.map(group => ({
+                        ...group.lines[0],
+                        amount: group.amount,
+                        category: 'extraordinaria',
+                        extraordinaryDebtId: group.debtId,
+                        isOwn: group.isOwn,
+                    })),
+                ];
+                const assignedTotal = approvalBeneficiaries.reduce((sum, beneficiary) => sum + beneficiary.amount, 0);
+                if (approvalBeneficiaries.length === 0 || !Number.isFinite(payment.totalAmount) ||
+                    payment.totalAmount <= 0 || Math.abs(assignedTotal - payment.totalAmount) > 0.01) {
+                    throw new Error('PAYMENT_TOTAL_MISMATCH');
+                }
+
+                if (!Number.isFinite(payment.exchangeRate) || payment.exchangeRate <= 0) {
+                    throw new Error('PAYMENT_INVALID_EXCHANGE_RATE');
+                }
                 const method = (payment.paymentMethod || "").toLowerCase().trim();
                 const isDolares = method.includes('usd') || method.includes('dolares');
                 const isDigital = method.includes('movil') || method.includes('transferencia') || method.includes('pagomovil');
@@ -206,7 +278,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                 
                 // Preparar datos de cuotas extraordinarias
                 const extraordinaryPreparedData: any[] = [];
-                for (const beneficiary of payment.beneficiaries) {
+                for (const beneficiary of approvalBeneficiaries) {
                     if (beneficiary.category === 'extraordinaria' && beneficiary.extraordinaryDebtId) {
                         const debtRef = doc(db, 'condominios', condoId, 'owner_extraordinary_debts', beneficiary.extraordinaryDebtId);
                         const debtSnap = await getDoc(debtRef);
@@ -216,6 +288,9 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                         }
                         if (debtSnap.exists()) {
                             const debtData = debtSnap.data();
+                            if (debtData.ownerId !== beneficiary.ownerId) {
+                                throw new Error('PAYMENT_EXTRAORDINARY_OWNER_MISMATCH');
+                            }
                             const totalAmountUSD = debtData.amountUSD;
                             const paidAmountUSD = isDolares ? beneficiary.amount : beneficiary.amount / payment.exchangeRate;
                             const campaignId = debtData.debtId;
@@ -230,10 +305,17 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                                 }
                             }
                             
-                            const pendingBeforePayment = debtData.pendingUSD !== undefined ? debtData.pendingUSD : totalAmountUSD;
-                            const previouslyPaidUSD = debtData.amountPaidUSD || 0;
+                            const pendingBeforePayment = debtData.pendingUSD !== undefined ? debtData.pendingUSD : totalAmountUSD - (debtData.amountPaidUSD || 0);
+                            if (!Number.isFinite(pendingBeforePayment) || pendingBeforePayment < 0 ||
+                                paidAmountUSD > pendingBeforePayment + 0.01) {
+                                throw new Error('PAYMENT_EXTRAORDINARY_AMOUNT_EXCEEDS_PENDING');
+                            }
+                            const previouslyPaidUSD = Number(debtData.amountPaidUSD || 0);
+                            if (!Number.isFinite(previouslyPaidUSD) || previouslyPaidUSD < 0) {
+                                throw new Error('PAYMENT_EXTRAORDINARY_INVALID_STATE');
+                            }
                             const totalPaidAfterThis = previouslyPaidUSD + paidAmountUSD;
-                            const newPendingUSD = Math.max(0, totalAmountUSD - totalPaidAfterThis);
+                            const newPendingUSD = Math.max(0, pendingBeforePayment - paidAmountUSD);
                             const isLiquidation = newPendingUSD <= 0.01;
                             
                             let newStatus: 'pending' | 'partial' | 'paid' = 'paid';
@@ -262,7 +344,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                 
                 // Preparar datos de cuotas ordinarias
                 const ordinaryPreparedData: any[] = [];
-                for (const beneficiary of payment.beneficiaries) {
+                for (const beneficiary of approvalBeneficiaries) {
                     if (!beneficiary.category || beneficiary.category === 'ordinaria') {
                         const debtsSnap = await getDocs(query(
                             collection(db, 'condominios', condoId, 'debts'),
@@ -270,8 +352,21 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                             where('status', 'in', ['pending', 'vencida'])
                         ));
                         
+                        const ownerPropertyList = ownerProperties.get(beneficiary.ownerId) || [];
+                        const selectedProperty = {
+                            street: beneficiary.street || '',
+                            house: beneficiary.house || '',
+                            tower: beneficiary.tower || '',
+                            building: beneficiary.building || '',
+                            apartment: beneficiary.apartment || '',
+                        };
+                        const belongsToSelectedProperty = (debt: any) => {
+                            const debtProperty = resolveOrdinaryDebtProperty(debt.property, ownerPropertyList);
+                            return paymentPropertyKey(debtProperty) === paymentPropertyKey(selectedProperty);
+                        };
                         const pendingDebts = debtsSnap.docs
                             .map(d => ({ id: d.id, ref: d.ref, ...d.data(), snapshotVersion: d.version } as any))
+                            .filter(belongsToSelectedProperty)
                             .sort((a, b) => a.year - b.year || a.month - b.month);
                         
                         const allDebtsSnap = await getDocs(query(
@@ -280,6 +375,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                         ));
                         const allDebtsSorted = allDebtsSnap.docs
                             .map(d => d.data())
+                            .filter(belongsToSelectedProperty)
                             .sort((a, b) => a.year - b.year || a.month - b.month);
                         
                         ordinaryPreparedData.push({
@@ -321,20 +417,34 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                         throw new Error('PAYMENT_DATA_CHANGED_RETRY');
                     }
 
-                    const ownerRefs = payment.beneficiaries.map(b => doc(db, 'condominios', condoId, ownersCollectionName, b.ownerId));
+                    const ownerIds = [...new Set(approvalBeneficiaries.map(b => b.ownerId))];
+                    const ownerRefs = ownerIds.map(ownerId => doc(db, 'condominios', condoId, ownersCollectionName, ownerId));
                     const ownerSnaps = await Promise.all(ownerRefs.map(ref => transaction.get(ref)));
-                    
+                    const ownerSnapshots = new Map<string, any>();
+                    const ownerReferences = new Map<string, any>();
+                    ownerIds.forEach((ownerId, index) => {
+                        ownerSnapshots.set(ownerId, ownerSnaps[index]);
+                        ownerReferences.set(ownerId, ownerRefs[index]);
+                    });
+                    const workingBalances = new Map<string, number>();
+                    for (const ownerId of ownerIds) {
+                        const ownerSnap = ownerSnapshots.get(ownerId);
+                        if (!ownerSnap?.exists()) throw new Error('PAYMENT_OWNER_NOT_FOUND');
+                        const preparedOwnerVersion = ownerPropertyVersions.get(ownerId);
+                        if (preparedOwnerVersion !== undefined && ownerSnap.version !== preparedOwnerVersion) {
+                            throw new Error('PAYMENT_DATA_CHANGED_RETRY');
+                        }
+                        workingBalances.set(ownerId, Number(ownerSnap.data().balance || 0));
+                    }
+
                     const receiptNumbers: { [ownerId: string]: string } = {};
                     const liquidatedConcepts: LiquidatedConcept[] = [];
                     const previousBalances: { [ownerId: string]: number } = {};
                     const currentBalances: { [ownerId: string]: number } = {};
 
-                    for (let i = 0; i < payment.beneficiaries.length; i++) {
-                        const beneficiary = payment.beneficiaries[i];
-                        const ownerSnap = ownerSnaps[i];
-                        const ownerRef = ownerRefs[i];
-
-                        if (!ownerSnap.exists()) continue;
+                    for (const beneficiary of approvalBeneficiaries) {
+                        const ownerSnap = ownerSnapshots.get(beneficiary.ownerId)!;
+                        const initialBalance = Number(ownerSnap.data().balance || 0);
 
                         // ============================================
                         // CUOTA EXTRAORDINARIA - CORREGIDO: FILTRAR POR ownerId Y extraordinaryDebtId
@@ -349,20 +459,29 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                             const debtData = extraordinaryData.debtData;
                             
                             // Guardar saldo anterior y actual para extraordinarias
-                            const saldoAnteriorOwner = ownerSnap.data().balance || 0;
-                            previousBalances[beneficiary.ownerId] = saldoAnteriorOwner;
-                            currentBalances[beneficiary.ownerId] = saldoAnteriorOwner; // No cambia en extraordinarias propias
+                            previousBalances[beneficiary.ownerId] = initialBalance;
+                            currentBalances[beneficiary.ownerId] = workingBalances.get(beneficiary.ownerId) || 0;
                             
+                            const beneficiaryAmountBs = isDolares
+                                ? beneficiary.amount * payment.exchangeRate
+                                : beneficiary.amount;
+                            if (!Number.isFinite(beneficiaryAmountBs) || beneficiaryAmountBs <= 0) {
+                                throw new Error('PAYMENT_INVALID_CONVERTED_AMOUNT');
+                            }
                             const partialPayment = {
                                 amountUSD: paidAmountUSD,
-                                amountBs: beneficiary.amount,
+                                amountBs: beneficiaryAmountBs,
                                 date: payment.paymentDate,
                                 paymentId: payment.id,
                                 isLiquidation: isLiquidation
                             };
                             
                             const existingPartialPayments = debtData.partialPayments || [];
-                            const newAmountPaidBs = (debtData.amountPaidBs || 0) + beneficiary.amount;
+                            const previousAmountPaidBs = Number(debtData.amountPaidBs || 0);
+                            if (!Number.isFinite(previousAmountPaidBs) || previousAmountPaidBs < 0) {
+                                throw new Error('PAYMENT_EXTRAORDINARY_INVALID_STATE');
+                            }
+                            const newAmountPaidBs = previousAmountPaidBs + beneficiaryAmountBs;
                             
                             transaction.update(debtRef, {
                                 status: newStatus,
@@ -410,22 +529,42 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                             });
                             
                             receiptNumbers[beneficiary.ownerId] = `REC-EXT-${Date.now().toString().substring(6)}-${beneficiary.ownerId.slice(-4)}`.toUpperCase();
-                            transaction.update(ownerRef, { balance: ownerSnap.data().balance || 0 });
                             continue;
                         }
                         
                         // ============================================
                         // CUOTA ORDINARIA - USAR DATOS PREPARADOS
                         // ============================================
-                        const ordinaryData = ordinaryPreparedData.find(d => d.beneficiary.ownerId === beneficiary.ownerId);
+                        const ordinaryData = ordinaryPreparedData.find(d =>
+                            d.beneficiary.ownerId === beneficiary.ownerId &&
+                            paymentPropertyKey({
+                                street: d.beneficiary.street || '',
+                                house: d.beneficiary.house || '',
+                                tower: d.beneficiary.tower || '',
+                                building: d.beneficiary.building || '',
+                                apartment: d.beneficiary.apartment || '',
+                            }) === paymentPropertyKey({
+                                street: beneficiary.street || '',
+                                house: beneficiary.house || '',
+                                tower: beneficiary.tower || '',
+                                building: beneficiary.building || '',
+                                apartment: beneficiary.apartment || '',
+                            })
+                        );
                         if (ordinaryData) {
                             const { pendingDebts, allDebtsSorted } = ordinaryData;
                             
                             // GUARDAR SALDO ANTERIOR (balance ANTES de este pago)
-                            const saldoAnteriorOwner = ownerSnap.data().balance || 0;
-                            previousBalances[beneficiary.ownerId] = saldoAnteriorOwner;
-                            
-                            let funds = new Decimal(beneficiary.amount).plus(new Decimal(saldoAnteriorOwner));
+                            if (previousBalances[beneficiary.ownerId] === undefined) {
+                                previousBalances[beneficiary.ownerId] = initialBalance;
+                            }
+                            const beneficiaryAmountBs = isDolares
+                                ? beneficiary.amount * payment.exchangeRate
+                                : beneficiary.amount;
+                            if (!Number.isFinite(beneficiaryAmountBs) || beneficiaryAmountBs <= 0) {
+                                throw new Error('PAYMENT_INVALID_CONVERTED_AMOUNT');
+                            }
+                            let funds = new Decimal(beneficiaryAmountBs).plus(new Decimal(workingBalances.get(beneficiary.ownerId) || 0));
                             
                             for (const debt of pendingDebts) {
                                 const debtAmountBs = new Decimal(debt.amountUSD).times(new Decimal(payment.exchangeRate));
@@ -505,11 +644,16 @@ function VerificationComponent({ condoId }: { condoId: string }) {
 
                             // GUARDAR SALDO ACTUAL (balance DESPUÉS de este pago)
                             const nuevoBalance = funds.toDecimalPlaces(2).toNumber();
+                            workingBalances.set(beneficiary.ownerId, nuevoBalance);
                             currentBalances[beneficiary.ownerId] = nuevoBalance;
 
                             receiptNumbers[beneficiary.ownerId] = `REC-${Date.now().toString().substring(6)}-${beneficiary.ownerId.slice(-4)}`.toUpperCase();
-                            transaction.update(ownerRef, { balance: nuevoBalance });
                         }
+                    }
+
+                    for (const [ownerId, balance] of workingBalances) {
+                        transaction.update(ownerReferences.get(ownerId)!, { balance });
+                        currentBalances[ownerId] = balance;
                     }
 
                     const accountRef = doc(db, 'condominios', condoId, 'cuentas', targetAccountId);
@@ -532,7 +676,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                         tipo: 'ingreso', 
                         cuentaId: targetAccountId, 
                         nombreCuenta: targetAccountName,
-                        descripcion: `INGRESO: PAGO DE ${payment.beneficiaries.map(b => b.ownerName).join(', ')}`.toUpperCase(),
+                        descripcion: `INGRESO: PAGO DE ${approvalBeneficiaries.map(b => b.ownerName).join(', ')}`.toUpperCase(),
                         referencia: payment.reference, 
                         fecha: payment.paymentDate, 
                         sourcePaymentId: payment.id,
@@ -558,7 +702,27 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                     ? 'Este pago ya fue procesado o dejó de estar pendiente. Actualiza la bandeja.'
                     : error.message === 'PAYMENT_DATA_CHANGED_RETRY'
                         ? 'Las deudas cambiaron mientras se aprobaba el pago. Actualiza la bandeja e inténtalo nuevamente.'
-                        : error.message;
+                        : error.message === 'PAYMENT_OWNER_NOT_FOUND'
+                            ? 'Uno de los propietarios del pago ya no existe. No se registró ningún movimiento.'
+                            : error.message === 'PAYMENT_INVALID_EXCHANGE_RATE'
+                                ? 'La tasa de cambio del pago no es válida. Corrige el registro antes de aprobar.'
+                                : error.message === 'PAYMENT_EXTRAORDINARY_OWNER_MISMATCH'
+                                    ? 'La cuota extraordinaria seleccionada no pertenece al propietario indicado. No se registró ningún movimiento.'
+                                    : error.message === 'PAYMENT_PROPERTY_NOT_OWNED'
+                                        ? 'La propiedad indicada no pertenece al propietario seleccionado. No se registró ningún movimiento.'
+                                        : error.message === 'PAYMENT_EXTRAORDINARY_AMOUNT_EXCEEDS_PENDING'
+                                            ? 'El abono supera el saldo pendiente de la cuota extraordinaria. Verifica el importe antes de aprobar.'
+                                            : error.message === 'PAYMENT_TOTAL_MISMATCH'
+                                                ? 'El total del pago no coincide con la suma de sus beneficiarios. No se registró ningún movimiento.'
+                                                : error.message === 'PAYMENT_EXTRAORDINARY_INVALID_STATE'
+                                                    ? 'La cuota extraordinaria contiene saldos históricos inválidos. Revisa sus datos antes de aprobar.'
+                                                    : error.message === 'PAYMENT_INVALID_CONVERTED_AMOUNT'
+                                                        ? 'El importe convertido a bolívares está fuera del rango válido. Verifica la tasa y los montos reportados.'
+                                                    : error.message === 'PAYMENT_DEBT_PROPERTY_NOT_OWNED'
+                                                        ? 'Una deuda ordinaria tiene una propiedad que no coincide con las propiedades registradas del propietario. Revisa el inmueble antes de aprobar.'
+                                                    : error.message === 'PAYMENT_DEBT_PROPERTY_AMBIGUOUS'
+                                                        ? 'No se puede identificar con seguridad a qué inmueble corresponde una deuda ordinaria heredada. Revisa sus datos antes de aprobar.'
+                                                        : error.message;
                 toast({ variant: 'destructive', title: "Error en proceso", description: errorDescription }); 
             } finally { setIsVerifying(false); }
         });
@@ -590,24 +754,31 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                 toast({ variant: 'destructive', title: 'Error', description: 'Información de la empresa no disponible.' });
                 return;
             }
-            const beneficiary = payment.beneficiaries.find(b => b.ownerId === ownerId);
+            const ownerBeneficiaries = payment.beneficiaries.filter(b => b.ownerId === ownerId);
+            const beneficiary = ownerBeneficiaries[0];
             if (!beneficiary) return;
 
-            // LEER LOS VALORES GUARDADOS DURANTE LA LIQUIDACIÓN
-            const saldoAnteriorBs = payment.previousBalances?.[ownerId] ?? 0;
-            const montoRecibidoBs = beneficiary.amount;
-            const totalDisponibleBs = saldoAnteriorBs + montoRecibidoBs;
-            
+            const isDol = (payment.paymentMethod || '').includes('usd') || (payment.paymentMethod || '').includes('dolares');
+            const rate = Number.isFinite(payment.exchangeRate) && payment.exchangeRate > 0 ? payment.exchangeRate : 1;
+            const storedPreviousBalanceBs = payment.previousBalances?.[ownerId] ?? 0;
+            const saldoAnterior = isDol ? storedPreviousBalanceBs / rate : storedPreviousBalanceBs;
+            const montoRecibido = ownerBeneficiaries.reduce((sum, item) => sum + item.amount, 0);
+            const totalDisponible = saldoAnterior + montoRecibido;
+
             const ownerSnap = await getDoc(doc(db, 'condominios', condoId, ownersCollectionName, ownerId));
             const ownerData = ownerSnap.exists() ? ownerSnap.data() : null;
+            const propertyLabels = [...new Set(ownerBeneficiaries.map(item => propertyLabel(item)).filter(label => label !== 'Sin ubicación'))];
+            const propString = propertyLabels.length > 0
+                ? propertyLabels.join(' / ')
+                : ownerBeneficiaries.length > 1
+                    ? 'Varias propiedades'
+                    : propertyLabel(ownerData?.properties?.[0]);
 
-            const propString = propertyLabel(beneficiary) !== 'Sin ubicación'
-                ? propertyLabel(beneficiary)
-                : propertyLabel(ownerData?.properties?.[0]);
-
-            // OBTENER SOLO LAS DEUDAS LIQUIDADAS (sin el excedente)
             let deudasLiquidadas: LiquidatedConcept[] = (payment.liquidatedConcepts || [])
-                .filter(c => c.ownerId === ownerId && (c.type === 'deuda' || c.type === 'adelanto' || c.type === 'extraordinaria'));
+                .filter(c => c.ownerId === ownerId && (
+                    c.type === 'deuda' || c.type === 'adelanto' ||
+                    c.type === 'extraordinaria' || c.type === 'abono_extraordinaria'
+                ));
             
             if (deudasLiquidadas.length === 0) {
                 const debtsSnap = await getDocs(query(
@@ -629,16 +800,16 @@ function VerificationComponent({ condoId }: { condoId: string }) {
             }
 
             const totalDeudasLiquidadasUSD = deudasLiquidadas.reduce((sum, c) => sum + c.amountUSD, 0);
-            const totalAbonadoEnDeudasBs = totalDeudasLiquidadasUSD * payment.exchangeRate;
-            const saldoActualBs = totalDisponibleBs - totalAbonadoEnDeudasBs;
-            
-            const excedenteBs = beneficiary.amount - totalAbonadoEnDeudasBs;
-            const tieneExcedente = excedenteBs > 0.01;
+            const totalAbonado = isDol ? totalDeudasLiquidadasUSD : totalDeudasLiquidadasUSD * rate;
+            const storedCurrentBalanceBs = payment.currentBalances?.[ownerId] ??
+                Math.max(0, storedPreviousBalanceBs + ownerBeneficiaries.reduce((sum, item) => sum + (isDol ? item.amount * rate : item.amount), 0) - totalDeudasLiquidadasUSD * rate);
+            const saldoActual = isDol ? storedCurrentBalanceBs / rate : storedCurrentBalanceBs;
+            const excedente = totalDisponible - totalAbonado;
+            const tieneExcedente = excedente > 0.01;
 
             // CONSTRUIR TABLA DE CONCEPTOS
-            const isDol = (payment.paymentMethod || '').includes('usd') || (payment.paymentMethod || '').includes('dolares');
             const conceptosTabla: any[] = deudasLiquidadas.map(c => {
-                const montoEnBs = c.amountUSD * payment.exchangeRate;
+                const montoEnBs = c.amountUSD * rate;
                 return [
                     c.period,
                     c.description.toUpperCase(),
@@ -652,7 +823,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                     'REMANENTE',
                     'EXCEDENTE APLICADO A SALDO A FAVOR',
                     '',
-                    formatCurrency(excedenteBs)
+                    formatCurrency(excedente)
                 ]);
             }
 
@@ -670,11 +841,11 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                 reference: payment.reference || 'N/A',
                 date: format(pDate, 'dd/MM/yyyy'),
                 rate: formatCurrency(payment.exchangeRate),
-                receivedAmount: formatCurrency(montoRecibidoBs),
-                totalDebtPaid: formatCurrency(totalAbonadoEnDeudasBs),
-                prevBalance: formatCurrency(saldoAnteriorBs),
-                totalAvailable: formatCurrency(totalDisponibleBs),
-                currentBalance: formatCurrency(saldoActualBs),
+                receivedAmount: formatCurrency(montoRecibido),
+                totalDebtPaid: formatCurrency(totalAbonado),
+                prevBalance: formatCurrency(saldoAnterior),
+                totalAvailable: formatCurrency(totalDisponible),
+                currentBalance: formatCurrency(saldoActual),
                 observations: payment.observations || 'Pago verificado y aplicado por la administración.',
                 concepts: conceptosTabla
             };
@@ -696,23 +867,31 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                 toast({ variant: 'destructive', title: 'Error', description: 'Información de la empresa no disponible.' });
                 return;
             }
-            const beneficiary = payment.beneficiaries.find(b => b.ownerId === ownerId);
+            const ownerBeneficiaries = payment.beneficiaries.filter(b => b.ownerId === ownerId);
+            const beneficiary = ownerBeneficiaries[0];
             if (!beneficiary) return;
 
-            // LEER LOS VALORES GUARDADOS DURANTE LA LIQUIDACIÓN
-            const saldoAnteriorBs = payment.previousBalances?.[ownerId] ?? 0;
-            const montoRecibidoBs = beneficiary.amount;
-            const totalDisponibleBs = saldoAnteriorBs + montoRecibidoBs;
-            
+            const isDol = (payment.paymentMethod || '').includes('usd') || (payment.paymentMethod || '').includes('dolares');
+            const rate = Number.isFinite(payment.exchangeRate) && payment.exchangeRate > 0 ? payment.exchangeRate : 1;
+            const storedPreviousBalanceBs = payment.previousBalances?.[ownerId] ?? 0;
+            const saldoAnterior = isDol ? storedPreviousBalanceBs / rate : storedPreviousBalanceBs;
+            const montoRecibido = ownerBeneficiaries.reduce((sum, item) => sum + item.amount, 0);
+            const totalDisponible = saldoAnterior + montoRecibido;
+
             const ownerSnap = await getDoc(doc(db, 'condominios', condoId, ownersCollectionName, ownerId));
             const ownerData = ownerSnap.exists() ? ownerSnap.data() : null;
-
-            const propString = propertyLabel(beneficiary) !== 'Sin ubicación'
-                ? propertyLabel(beneficiary)
-                : propertyLabel(ownerData?.properties?.[0]);
+            const propertyLabels = [...new Set(ownerBeneficiaries.map(item => propertyLabel(item)).filter(label => label !== 'Sin ubicación'))];
+            const propString = propertyLabels.length > 0
+                ? propertyLabels.join(' / ')
+                : ownerBeneficiaries.length > 1
+                    ? 'Varias propiedades'
+                    : propertyLabel(ownerData?.properties?.[0]);
 
             let deudasLiquidadas: LiquidatedConcept[] = (payment.liquidatedConcepts || [])
-                .filter(c => c.ownerId === ownerId && (c.type === 'deuda' || c.type === 'adelanto' || c.type === 'extraordinaria'));
+                .filter(c => c.ownerId === ownerId && (
+                    c.type === 'deuda' || c.type === 'adelanto' ||
+                    c.type === 'extraordinaria' || c.type === 'abono_extraordinaria'
+                ));
             
             if (deudasLiquidadas.length === 0) {
                 const debtsSnap = await getDocs(query(
@@ -734,15 +913,15 @@ function VerificationComponent({ condoId }: { condoId: string }) {
             }
 
             const totalDeudasLiquidadasUSD = deudasLiquidadas.reduce((sum, c) => sum + c.amountUSD, 0);
-            const totalAbonadoEnDeudasBs = totalDeudasLiquidadasUSD * payment.exchangeRate;
-            const saldoActualBs = totalDisponibleBs - totalAbonadoEnDeudasBs;
-            
-            const excedenteBs = beneficiary.amount - totalAbonadoEnDeudasBs;
-            const tieneExcedente = excedenteBs > 0.01;
+            const totalAbonado = isDol ? totalDeudasLiquidadasUSD : totalDeudasLiquidadasUSD * rate;
+            const storedCurrentBalanceBs = payment.currentBalances?.[ownerId] ??
+                Math.max(0, storedPreviousBalanceBs + ownerBeneficiaries.reduce((sum, item) => sum + (isDol ? item.amount * rate : item.amount), 0) - totalDeudasLiquidadasUSD * rate);
+            const saldoActual = isDol ? storedCurrentBalanceBs / rate : storedCurrentBalanceBs;
+            const excedente = totalDisponible - totalAbonado;
+            const tieneExcedente = excedente > 0.01;
 
-            const isDol = (payment.paymentMethod || '').includes('usd') || (payment.paymentMethod || '').includes('dolares');
             const conceptosTabla: any[] = deudasLiquidadas.map(c => {
-                const montoEnBs = c.amountUSD * payment.exchangeRate;
+                const montoEnBs = c.amountUSD * rate;
                 return [
                     c.period,
                     c.description.toUpperCase(),
@@ -756,7 +935,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                     'REMANENTE',
                     'EXCEDENTE APLICADO A SALDO A FAVOR',
                     '',
-                    formatCurrency(excedenteBs)
+                    formatCurrency(excedente)
                 ]);
             }
 
@@ -773,11 +952,11 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                 reference: payment.reference || 'N/A',
                 date: format(pDate, 'dd/MM/yyyy'),
                 rate: formatCurrency(payment.exchangeRate),
-                receivedAmount: formatCurrency(montoRecibidoBs),
-                totalDebtPaid: formatCurrency(totalAbonadoEnDeudasBs),
-                prevBalance: formatCurrency(saldoAnteriorBs),
-                totalAvailable: formatCurrency(totalDisponibleBs),
-                currentBalance: formatCurrency(saldoActualBs),
+                receivedAmount: formatCurrency(montoRecibido),
+                totalDebtPaid: formatCurrency(totalAbonado),
+                prevBalance: formatCurrency(saldoAnterior),
+                totalAvailable: formatCurrency(totalDisponible),
+                currentBalance: formatCurrency(saldoActual),
                 observations: payment.observations || 'Pago verificado y aplicado por la administración.',
                 concepts: conceptosTabla
             };
@@ -803,10 +982,12 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                 return;
             }
             
-            // Obtener el nombre de todos los beneficiarios
-            const beneficiaryNames = payment.beneficiaries.map(b => b.ownerName).join(', ');
-            const firstBeneficiary = payment.beneficiaries[0];
-            const property = propertyLabel(firstBeneficiary);
+            // Consolidar nombres y propiedades para evitar duplicados cuando un propietario
+            // participa con varias líneas o inmuebles en el mismo pago.
+            const uniqueBeneficiaries = Array.from(new Map(payment.beneficiaries.map(b => [b.ownerId, b])).values());
+            const beneficiaryNames = uniqueBeneficiaries.map(b => b.ownerName).join(', ');
+            const propertyLabels = [...new Set(payment.beneficiaries.map(b => propertyLabel(b)).filter(label => label !== 'Sin ubicación'))];
+            const property = propertyLabels.length > 0 ? propertyLabels.join(' / ') : 'N/A';
             
             const data = {
                 condoName: localCompanyInfo.name || 'CONDOMINIO',
@@ -834,34 +1015,27 @@ function VerificationComponent({ condoId }: { condoId: string }) {
         requestAuthorization(async () => {
             setIsVerifying(true);
             try {
-                const monthId = format(paymentToDelete.paymentDate.toDate(), 'yyyy-MM');
-                const transSnap = await getDocs(query(collection(db, 'condominios', condoId, 'transacciones'), where('sourcePaymentId', '==', paymentToDelete.id)));
-                
+                const paymentRef = doc(db, 'condominios', condoId, 'payments', paymentToDelete.id);
                 await runTransaction(db, async (transaction) => {
-                    if (paymentToDelete.status === 'aprobado') {
-                        for (const ben of paymentToDelete.beneficiaries) {
-                            const ownerRef = doc(db, 'condominios', condoId, ownersCollectionName, ben.ownerId);
-                            transaction.update(ownerRef, { balance: increment(-ben.amount) });
-                        }
-                        
-                        if (!transSnap.empty) {
-                            const txData = transSnap.docs[0].data();
-                            transaction.update(doc(db, 'condominios', condoId, 'cuentas', txData.cuentaId), { saldoActual: increment(-paymentToDelete.totalAmount) });
-                            const statsRef = doc(db, 'condominios', condoId, 'financial_stats', monthId);
-                            transaction.update(statsRef, {
-                                saldoBancarioReal: increment(txData.nombreCuenta === "BANCO DE VENEZUELA" ? -paymentToDelete.totalAmount : 0),
-                                saldoCajaReal: increment(txData.nombreCuenta === "CAJA PRINCIPAL" ? -paymentToDelete.totalAmount : 0),
-                                totalIngresosMes: increment(-paymentToDelete.totalAmount)
-                            });
-                            transSnap.forEach(d => transaction.delete(d.ref));
-                        }
+                    const currentPayment = await transaction.get(paymentRef);
+                    if (!currentPayment.exists()) throw new Error('PAYMENT_NOT_FOUND');
+                    if (currentPayment.data()?.status !== 'rechazado') {
+                        throw new Error('PAYMENT_DELETE_ONLY_REJECTED');
                     }
-                    transaction.delete(doc(db, 'condominios', condoId, 'payments', paymentToDelete.id));
+                    transaction.delete(paymentRef);
                 });
                 toast({ title: "Registro Eliminado" });
                 setPaymentToDelete(null);
-            } catch (e) { toast({ variant: 'destructive', title: "Error" }); }
-            finally { setIsVerifying(false); }
+            } catch (error: any) {
+                const description = error?.message === 'PAYMENT_DELETE_ONLY_REJECTED'
+                    ? 'Un pago aprobado no puede eliminarse con una reversión incompleta. Se conserva el registro y sus movimientos contables.'
+                    : error?.message === 'PAYMENT_NOT_FOUND'
+                        ? 'El pago ya no existe. Actualiza la bandeja.'
+                        : 'No se pudo eliminar el registro.';
+                toast({ variant: 'destructive', title: "No se pudo eliminar", description });
+            } finally {
+                setIsVerifying(false);
+            }
         });
     };
 
@@ -922,13 +1096,13 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                                                                     <DropdownMenuSub>
                                                                         <DropdownMenuSubTrigger className="font-black uppercase text-[10px] p-3 gap-2"><FileDown className="h-4 w-4 text-sky-400" /> Descargar PDF</DropdownMenuSubTrigger>
                                                                         <DropdownMenuPortal><DropdownMenuSubContent className="bg-slate-900 text-white border-white/10 italic">
-                                                                            {p.beneficiaries.map(ben => (<DropdownMenuItem key={`${ben.ownerId}_${ben.category || ''}_${ben.extraordinaryDebtId || ''}`} onClick={() => handleExportPDF(p, ben.ownerId)} className="font-black uppercase text-[9px] p-2">{ben.ownerName}</DropdownMenuItem>))}
+                                                                            {Array.from(new Map(p.beneficiaries.map(ben => [ben.ownerId, ben])).values()).map(ben => (<DropdownMenuItem key={ben.ownerId} onClick={() => handleExportPDF(p, ben.ownerId)} className="font-black uppercase text-[9px] p-2">{ben.ownerName}</DropdownMenuItem>))}
                                                                         </DropdownMenuSubContent></DropdownMenuPortal>
                                                                     </DropdownMenuSub>
                                                                     <DropdownMenuSub>
                                                                         <DropdownMenuSubTrigger className="font-black uppercase text-[10px] p-3 gap-2"><Share2 className="h-4 w-4 text-emerald-400" /> Compartir</DropdownMenuSubTrigger>
                                                                         <DropdownMenuPortal><DropdownMenuSubContent className="bg-slate-900 text-white border-white/10 italic">
-                                                                            {p.beneficiaries.map(ben => (<DropdownMenuItem key={`${ben.ownerId}_${ben.category || ''}_${ben.extraordinaryDebtId || ''}`} onClick={() => handleSharePDF(p, ben.ownerId)} className="font-black uppercase text-[9px] p-2">{ben.ownerName}</DropdownMenuItem>))}
+                                                                            {Array.from(new Map(p.beneficiaries.map(ben => [ben.ownerId, ben])).values()).map(ben => (<DropdownMenuItem key={ben.ownerId} onClick={() => handleSharePDF(p, ben.ownerId)} className="font-black uppercase text-[9px] p-2">{ben.ownerName}</DropdownMenuItem>))}
                                                                         </DropdownMenuSubContent></DropdownMenuPortal>
                                                                     </DropdownMenuSub>
                                                                     
@@ -943,7 +1117,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                                                                     )}
                                                                     
                                                                     <DropdownMenuSeparator className="bg-white/5"/>
-                                                                    <DropdownMenuItem onClick={() => setPaymentToDelete(p)} className="text-red-500 font-black uppercase text-[10px] p-3 gap-2"><Trash2 className="h-4 w-4"/> Revertir y Eliminar</DropdownMenuItem>
+                                                                    <DropdownMenuItem disabled className="text-slate-500 font-black uppercase text-[10px] p-3 gap-2"><Trash2 className="h-4 w-4"/> Reversión no disponible</DropdownMenuItem>
                                                                 </>
                                                             )}
 
@@ -984,10 +1158,10 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                                 {(selectedPayment?.beneficiaries || []).map((b, i) => (
                                     <div key={`ben_${b.ownerId}_${i}`} className="flex justify-between items-center py-3 border-b border-white/5 last:border-0">
                                         <div className="flex flex-col"><span className="font-black text-white text-xs uppercase italic">{b.ownerName}</span><span className="text-[9px] font-bold text-slate-500 uppercase">{propertyLabel(b)}</span></div>
-                                        <span className="font-black text-primary">Bs. {formatCurrency(b.amount)}</span>
+                                        <span className="font-black text-primary">{(selectedPayment?.paymentMethod || '').includes('usd') || (selectedPayment?.paymentMethod || '').includes('dolares') ? `$ ${formatUSD(b.amount)} USD` : `Bs. ${formatCurrency(b.amount)}`}</span>
                                     </div>
                                 ))}
-                                <div className="mt-6 pt-6 border-t border-white/10 flex justify-between items-center"><span className="text-[10px] font-black uppercase text-white">Total Reportado:</span><span className="text-2xl font-black italic">Bs. {formatCurrency(selectedPayment?.totalAmount || 0)}</span></div>
+                                <div className="mt-6 pt-6 border-t border-white/10 flex justify-between items-center"><span className="text-[10px] font-black uppercase text-white">Total Reportado:</span><span className="text-2xl font-black italic">{(selectedPayment?.paymentMethod || '').includes('usd') || (selectedPayment?.paymentMethod || '').includes('dolares') ? `$ ${formatUSD(selectedPayment?.totalAmount || 0)} USD` : `Bs. ${formatCurrency(selectedPayment?.totalAmount || 0)}`}</span></div>
                             </div>
 
                             {selectedPayment?.status === 'aprobado' && selectedPayment?.liquidatedConcepts && (
@@ -1036,7 +1210,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
             <Dialog open={!!paymentToDelete} onOpenChange={() => setPaymentToDelete(null)}>
                 <DialogContent className="rounded-[2rem] border-none shadow-2xl bg-slate-900 text-white font-montserrat italic">
                     <DialogHeader><DialogTitle className="text-xl font-black uppercase italic text-red-500">¿Confirmar Eliminación?</DialogTitle></DialogHeader>
-                    <p className="text-slate-400 font-bold text-sm uppercase">Se borrará permanentemente el registro. Si estaba aprobado, los saldos serán revertidos automáticamente.</p>
+                    <p className="text-slate-400 font-bold text-sm uppercase">Solo se eliminarán registros rechazados. Los pagos aprobados se conservan hasta disponer de una reversión contable completa.</p>
                     <DialogFooter className="gap-2 mt-8"><Button variant="ghost" onClick={() => setPaymentToDelete(null)} className="rounded-xl font-black uppercase text-[10px] h-12">Cancelar</Button><Button onClick={handleDeletePayment} className="bg-red-600 rounded-xl font-black uppercase text-[10px] h-12 italic">Confirmar Borrado</Button></DialogFooter>
                 </DialogContent>
             </Dialog>
@@ -1256,7 +1430,9 @@ function ReportPaymentComponent() {
         }
         
         if (Math.abs(balance) > 0.01) {
-            toast({ variant: 'destructive', title: 'Error de distribución', description: `La suma asignada (Bs. ${formatCurrency(totalAssigned)}) no coincide con el monto total (Bs. ${formatCurrency(Number(totalAmount))}).` });
+            toast({ variant: 'destructive', title: 'Error de distribución', description: isDolares
+                ? `La suma asignada ($ ${formatUSD(totalAssigned)}) no coincide con el monto total ($ ${formatUSD(Number(totalAmount))}).`
+                : `La suma asignada (Bs. ${formatCurrency(totalAssigned)}) no coincide con el monto total (Bs. ${formatCurrency(Number(totalAmount))}).` });
             return;
         }
         
@@ -1296,7 +1472,7 @@ function ReportPaymentComponent() {
                 <CardContent className="p-8 space-y-10">
                     <div className="grid md:grid-cols-2 gap-8">
                         <div className="space-y-1"><Label className="text-[10px] font-black uppercase text-slate-500 ml-2 tracking-widest">Fecha Pago</Label><Popover><PopoverTrigger asChild><Button variant="outline" className="w-full h-14 rounded-2xl font-black bg-slate-800 border-none text-white uppercase italic text-xs text-left"><CalendarIcon className="mr-3 h-5 w-5 text-primary" />{paymentDate ? format(paymentDate, "PPP", { locale: es }) : "Seleccione"}</Button></PopoverTrigger><PopoverContent className="w-auto p-0 bg-slate-900 border-white/10"><Calendar mode="single" selected={paymentDate} onSelect={setPaymentDate} locale={es} /></PopoverContent></Popover></div>
-                        <div className="space-y-1"><Label className="text-[10px] font-black uppercase text-slate-500 ml-2 tracking-widest">Tasa Bs.</Label><Input type="number" value={isDolares ? '1.00' : (exchangeRate || '')} readOnly className="h-14 rounded-2xl bg-slate-800 border-none text-primary font-black italic" /></div>
+                        <div className="space-y-1"><Label className="text-[10px] font-black uppercase text-slate-500 ml-2 tracking-widest">Tasa de conversión Bs./USD</Label><Input type="number" value={exchangeRate || ''} readOnly className="h-14 rounded-2xl bg-slate-800 border-none text-primary font-black italic" /></div>
                         <div className="space-y-1"><Label className="text-[10px] font-black uppercase text-slate-500 ml-2 tracking-widest">Método</Label><Select value={paymentMethod} onValueChange={(v) => setPaymentMethod(v as PaymentMethod)}><SelectTrigger className="h-14 rounded-2xl font-black bg-slate-800 border-none text-white uppercase italic text-xs"><SelectValue/></SelectTrigger><SelectContent className="bg-slate-900 border-white/10 text-white"><SelectItem value="transferencia">Transferencia</SelectItem><SelectItem value="movil">Pago Móvil</SelectItem><SelectItem value="efectivo_bs">Efectivo Bs.</SelectItem><SelectItem value="efectivo_usd">💲 Efectivo USD (Administrador)</SelectItem></SelectContent></Select></div>
                         <div className="space-y-1"><Label className="text-[10px] font-black uppercase text-slate-500 ml-2 tracking-widest">Banco Emisor</Label><Button type="button" variant="outline" className="w-full h-14 rounded-2xl font-black bg-slate-800 border-none text-white uppercase italic text-xs text-left" onClick={() => setIsBankModalOpen(true)} disabled={paymentMethod === 'efectivo_bs' || isDolares}>{isDolares ? 'EFECTIVO USD' : paymentMethod === 'efectivo_bs' ? 'EFECTIVO' : (bank || "Seleccionar...")}</Button></div>
                         <div className="space-y-1"><Label className="text-[10px] font-black uppercase text-slate-500 ml-2 tracking-widest">Referencia</Label><Input value={reference} onChange={(e) => setReference(e.target.value.replace(/\D/g, ''))} disabled={paymentMethod === 'efectivo_bs' || isDolares} className="h-14 rounded-2xl bg-slate-800 border-none text-white font-black italic" placeholder="6 DÍGITOS" /></div>
