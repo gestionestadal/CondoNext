@@ -975,34 +975,27 @@ function VerificationComponent({ condoId }: { condoId: string }) {
         requestAuthorization(async () => {
             setIsVerifying(true);
             try {
-                const monthId = format(paymentToDelete.paymentDate.toDate(), 'yyyy-MM');
-                const transSnap = await getDocs(query(collection(db, 'condominios', condoId, 'transacciones'), where('sourcePaymentId', '==', paymentToDelete.id)));
-                
+                const paymentRef = doc(db, 'condominios', condoId, 'payments', paymentToDelete.id);
                 await runTransaction(db, async (transaction) => {
-                    if (paymentToDelete.status === 'aprobado') {
-                        for (const ben of paymentToDelete.beneficiaries) {
-                            const ownerRef = doc(db, 'condominios', condoId, ownersCollectionName, ben.ownerId);
-                            transaction.update(ownerRef, { balance: increment(-ben.amount) });
-                        }
-                        
-                        if (!transSnap.empty) {
-                            const txData = transSnap.docs[0].data();
-                            transaction.update(doc(db, 'condominios', condoId, 'cuentas', txData.cuentaId), { saldoActual: increment(-paymentToDelete.totalAmount) });
-                            const statsRef = doc(db, 'condominios', condoId, 'financial_stats', monthId);
-                            transaction.update(statsRef, {
-                                saldoBancarioReal: increment(txData.nombreCuenta === "BANCO DE VENEZUELA" ? -paymentToDelete.totalAmount : 0),
-                                saldoCajaReal: increment(txData.nombreCuenta === "CAJA PRINCIPAL" ? -paymentToDelete.totalAmount : 0),
-                                totalIngresosMes: increment(-paymentToDelete.totalAmount)
-                            });
-                            transSnap.forEach(d => transaction.delete(d.ref));
-                        }
+                    const currentPayment = await transaction.get(paymentRef);
+                    if (!currentPayment.exists()) throw new Error('PAYMENT_NOT_FOUND');
+                    if (currentPayment.data()?.status !== 'rechazado') {
+                        throw new Error('PAYMENT_DELETE_ONLY_REJECTED');
                     }
-                    transaction.delete(doc(db, 'condominios', condoId, 'payments', paymentToDelete.id));
+                    transaction.delete(paymentRef);
                 });
                 toast({ title: "Registro Eliminado" });
                 setPaymentToDelete(null);
-            } catch (e) { toast({ variant: 'destructive', title: "Error" }); }
-            finally { setIsVerifying(false); }
+            } catch (error: any) {
+                const description = error?.message === 'PAYMENT_DELETE_ONLY_REJECTED'
+                    ? 'Un pago aprobado no puede eliminarse con una reversión incompleta. Se conserva el registro y sus movimientos contables.'
+                    : error?.message === 'PAYMENT_NOT_FOUND'
+                        ? 'El pago ya no existe. Actualiza la bandeja.'
+                        : 'No se pudo eliminar el registro.';
+                toast({ variant: 'destructive', title: "No se pudo eliminar", description });
+            } finally {
+                setIsVerifying(false);
+            }
         });
     };
 
@@ -1084,7 +1077,7 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                                                                     )}
                                                                     
                                                                     <DropdownMenuSeparator className="bg-white/5"/>
-                                                                    <DropdownMenuItem onClick={() => setPaymentToDelete(p)} className="text-red-500 font-black uppercase text-[10px] p-3 gap-2"><Trash2 className="h-4 w-4"/> Revertir y Eliminar</DropdownMenuItem>
+                                                                    <DropdownMenuItem disabled className="text-slate-500 font-black uppercase text-[10px] p-3 gap-2"><Trash2 className="h-4 w-4"/> Reversión no disponible</DropdownMenuItem>
                                                                 </>
                                                             )}
 
