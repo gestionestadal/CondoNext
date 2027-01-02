@@ -1137,10 +1137,10 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                                 {(selectedPayment?.beneficiaries || []).map((b, i) => (
                                     <div key={`ben_${b.ownerId}_${i}`} className="flex justify-between items-center py-3 border-b border-white/5 last:border-0">
                                         <div className="flex flex-col"><span className="font-black text-white text-xs uppercase italic">{b.ownerName}</span><span className="text-[9px] font-bold text-slate-500 uppercase">{propertyLabel(b)}</span></div>
-                                        <span className="font-black text-primary">Bs. {formatCurrency(b.amount)}</span>
+                                        <span className="font-black text-primary">{(selectedPayment?.paymentMethod || '').includes('usd') || (selectedPayment?.paymentMethod || '').includes('dolares') ? `$ ${formatUSD(b.amount)} USD` : `Bs. ${formatCurrency(b.amount)}`}</span>
                                     </div>
                                 ))}
-                                <div className="mt-6 pt-6 border-t border-white/10 flex justify-between items-center"><span className="text-[10px] font-black uppercase text-white">Total Reportado:</span><span className="text-2xl font-black italic">Bs. {formatCurrency(selectedPayment?.totalAmount || 0)}</span></div>
+                                <div className="mt-6 pt-6 border-t border-white/10 flex justify-between items-center"><span className="text-[10px] font-black uppercase text-white">Total Reportado:</span><span className="text-2xl font-black italic">{(selectedPayment?.paymentMethod || '').includes('usd') || (selectedPayment?.paymentMethod || '').includes('dolares') ? `$ ${formatUSD(selectedPayment?.totalAmount || 0)} USD` : `Bs. ${formatCurrency(selectedPayment?.totalAmount || 0)}`}</span></div>
                             </div>
 
                             {selectedPayment?.status === 'aprobado' && selectedPayment?.liquidatedConcepts && (
