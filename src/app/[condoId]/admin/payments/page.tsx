@@ -731,24 +731,32 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                 toast({ variant: 'destructive', title: 'Error', description: 'Información de la empresa no disponible.' });
                 return;
             }
-            const beneficiary = payment.beneficiaries.find(b => b.ownerId === ownerId);
+            const ownerBeneficiaries = payment.beneficiaries.filter(b => b.ownerId === ownerId);
+            const beneficiary = ownerBeneficiaries[0];
             if (!beneficiary) return;
 
-            // LEER LOS VALORES GUARDADOS DURANTE LA LIQUIDACIÓN
+            const isDol = (payment.paymentMethod || '').includes('usd') || (payment.paymentMethod || '').includes('dolares');
             const saldoAnteriorBs = payment.previousBalances?.[ownerId] ?? 0;
-            const montoRecibidoBs = beneficiary.amount;
+            const montoRecibidoBs = ownerBeneficiaries.reduce(
+                (sum, item) => sum + (isDol ? item.amount * payment.exchangeRate : item.amount),
+                0
+            );
             const totalDisponibleBs = saldoAnteriorBs + montoRecibidoBs;
-            
+
             const ownerSnap = await getDoc(doc(db, 'condominios', condoId, ownersCollectionName, ownerId));
             const ownerData = ownerSnap.exists() ? ownerSnap.data() : null;
+            const propertyLabels = [...new Set(ownerBeneficiaries.map(item => propertyLabel(item)).filter(label => label !== 'Sin ubicación'))];
+            const propString = propertyLabels.length > 0
+                ? propertyLabels.join(' / ')
+                : ownerBeneficiaries.length > 1
+                    ? 'Varias propiedades'
+                    : propertyLabel(ownerData?.properties?.[0]);
 
-            const propString = propertyLabel(beneficiary) !== 'Sin ubicación'
-                ? propertyLabel(beneficiary)
-                : propertyLabel(ownerData?.properties?.[0]);
-
-            // OBTENER SOLO LAS DEUDAS LIQUIDADAS (sin el excedente)
             let deudasLiquidadas: LiquidatedConcept[] = (payment.liquidatedConcepts || [])
-                .filter(c => c.ownerId === ownerId && (c.type === 'deuda' || c.type === 'adelanto' || c.type === 'extraordinaria'));
+                .filter(c => c.ownerId === ownerId && (
+                    c.type === 'deuda' || c.type === 'adelanto' ||
+                    c.type === 'extraordinaria' || c.type === 'abono_extraordinaria'
+                ));
             
             if (deudasLiquidadas.length === 0) {
                 const debtsSnap = await getDocs(query(
@@ -771,13 +779,11 @@ function VerificationComponent({ condoId }: { condoId: string }) {
 
             const totalDeudasLiquidadasUSD = deudasLiquidadas.reduce((sum, c) => sum + c.amountUSD, 0);
             const totalAbonadoEnDeudasBs = totalDeudasLiquidadasUSD * payment.exchangeRate;
-            const saldoActualBs = totalDisponibleBs - totalAbonadoEnDeudasBs;
-            
-            const excedenteBs = beneficiary.amount - totalAbonadoEnDeudasBs;
+            const saldoActualBs = payment.currentBalances?.[ownerId] ?? Math.max(0, totalDisponibleBs - totalAbonadoEnDeudasBs);
+            const excedenteBs = totalDisponibleBs - totalAbonadoEnDeudasBs;
             const tieneExcedente = excedenteBs > 0.01;
 
             // CONSTRUIR TABLA DE CONCEPTOS
-            const isDol = (payment.paymentMethod || '').includes('usd') || (payment.paymentMethod || '').includes('dolares');
             const conceptosTabla: any[] = deudasLiquidadas.map(c => {
                 const montoEnBs = c.amountUSD * payment.exchangeRate;
                 return [
@@ -837,23 +843,32 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                 toast({ variant: 'destructive', title: 'Error', description: 'Información de la empresa no disponible.' });
                 return;
             }
-            const beneficiary = payment.beneficiaries.find(b => b.ownerId === ownerId);
+            const ownerBeneficiaries = payment.beneficiaries.filter(b => b.ownerId === ownerId);
+            const beneficiary = ownerBeneficiaries[0];
             if (!beneficiary) return;
 
-            // LEER LOS VALORES GUARDADOS DURANTE LA LIQUIDACIÓN
+            const isDol = (payment.paymentMethod || '').includes('usd') || (payment.paymentMethod || '').includes('dolares');
             const saldoAnteriorBs = payment.previousBalances?.[ownerId] ?? 0;
-            const montoRecibidoBs = beneficiary.amount;
+            const montoRecibidoBs = ownerBeneficiaries.reduce(
+                (sum, item) => sum + (isDol ? item.amount * payment.exchangeRate : item.amount),
+                0
+            );
             const totalDisponibleBs = saldoAnteriorBs + montoRecibidoBs;
-            
+
             const ownerSnap = await getDoc(doc(db, 'condominios', condoId, ownersCollectionName, ownerId));
             const ownerData = ownerSnap.exists() ? ownerSnap.data() : null;
-
-            const propString = propertyLabel(beneficiary) !== 'Sin ubicación'
-                ? propertyLabel(beneficiary)
-                : propertyLabel(ownerData?.properties?.[0]);
+            const propertyLabels = [...new Set(ownerBeneficiaries.map(item => propertyLabel(item)).filter(label => label !== 'Sin ubicación'))];
+            const propString = propertyLabels.length > 0
+                ? propertyLabels.join(' / ')
+                : ownerBeneficiaries.length > 1
+                    ? 'Varias propiedades'
+                    : propertyLabel(ownerData?.properties?.[0]);
 
             let deudasLiquidadas: LiquidatedConcept[] = (payment.liquidatedConcepts || [])
-                .filter(c => c.ownerId === ownerId && (c.type === 'deuda' || c.type === 'adelanto' || c.type === 'extraordinaria'));
+                .filter(c => c.ownerId === ownerId && (
+                    c.type === 'deuda' || c.type === 'adelanto' ||
+                    c.type === 'extraordinaria' || c.type === 'abono_extraordinaria'
+                ));
             
             if (deudasLiquidadas.length === 0) {
                 const debtsSnap = await getDocs(query(
@@ -876,12 +891,10 @@ function VerificationComponent({ condoId }: { condoId: string }) {
 
             const totalDeudasLiquidadasUSD = deudasLiquidadas.reduce((sum, c) => sum + c.amountUSD, 0);
             const totalAbonadoEnDeudasBs = totalDeudasLiquidadasUSD * payment.exchangeRate;
-            const saldoActualBs = totalDisponibleBs - totalAbonadoEnDeudasBs;
-            
-            const excedenteBs = beneficiary.amount - totalAbonadoEnDeudasBs;
+            const saldoActualBs = payment.currentBalances?.[ownerId] ?? Math.max(0, totalDisponibleBs - totalAbonadoEnDeudasBs);
+            const excedenteBs = totalDisponibleBs - totalAbonadoEnDeudasBs;
             const tieneExcedente = excedenteBs > 0.01;
 
-            const isDol = (payment.paymentMethod || '').includes('usd') || (payment.paymentMethod || '').includes('dolares');
             const conceptosTabla: any[] = deudasLiquidadas.map(c => {
                 const montoEnBs = c.amountUSD * payment.exchangeRate;
                 return [
