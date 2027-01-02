@@ -459,16 +459,19 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                             previousBalances[beneficiary.ownerId] = initialBalance;
                             currentBalances[beneficiary.ownerId] = workingBalances.get(beneficiary.ownerId) || 0;
                             
+                            const beneficiaryAmountBs = isDolares
+                                ? beneficiary.amount * payment.exchangeRate
+                                : beneficiary.amount;
                             const partialPayment = {
                                 amountUSD: paidAmountUSD,
-                                amountBs: beneficiary.amount,
+                                amountBs: beneficiaryAmountBs,
                                 date: payment.paymentDate,
                                 paymentId: payment.id,
                                 isLiquidation: isLiquidation
                             };
                             
                             const existingPartialPayments = debtData.partialPayments || [];
-                            const newAmountPaidBs = (debtData.amountPaidBs || 0) + beneficiary.amount;
+                            const newAmountPaidBs = (debtData.amountPaidBs || 0) + beneficiaryAmountBs;
                             
                             transaction.update(debtRef, {
                                 status: newStatus,
@@ -545,7 +548,10 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                             if (previousBalances[beneficiary.ownerId] === undefined) {
                                 previousBalances[beneficiary.ownerId] = initialBalance;
                             }
-                            let funds = new Decimal(beneficiary.amount).plus(new Decimal(workingBalances.get(beneficiary.ownerId) || 0));
+                            const beneficiaryAmountBs = isDolares
+                                ? beneficiary.amount * payment.exchangeRate
+                                : beneficiary.amount;
+                            let funds = new Decimal(beneficiaryAmountBs).plus(new Decimal(workingBalances.get(beneficiary.ownerId) || 0));
                             
                             for (const debt of pendingDebts) {
                                 const debtAmountBs = new Decimal(debt.amountUSD).times(new Decimal(payment.exchangeRate));
