@@ -462,6 +462,9 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                             const beneficiaryAmountBs = isDolares
                                 ? beneficiary.amount * payment.exchangeRate
                                 : beneficiary.amount;
+                            if (!Number.isFinite(beneficiaryAmountBs) || beneficiaryAmountBs <= 0) {
+                                throw new Error('PAYMENT_INVALID_CONVERTED_AMOUNT');
+                            }
                             const partialPayment = {
                                 amountUSD: paidAmountUSD,
                                 amountBs: beneficiaryAmountBs,
@@ -551,6 +554,9 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                             const beneficiaryAmountBs = isDolares
                                 ? beneficiary.amount * payment.exchangeRate
                                 : beneficiary.amount;
+                            if (!Number.isFinite(beneficiaryAmountBs) || beneficiaryAmountBs <= 0) {
+                                throw new Error('PAYMENT_INVALID_CONVERTED_AMOUNT');
+                            }
                             let funds = new Decimal(beneficiaryAmountBs).plus(new Decimal(workingBalances.get(beneficiary.ownerId) || 0));
                             
                             for (const debt of pendingDebts) {
@@ -701,8 +707,10 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                                             ? 'El abono supera el saldo pendiente de la cuota extraordinaria. Verifica el importe antes de aprobar.'
                                             : error.message === 'PAYMENT_TOTAL_MISMATCH'
                                                 ? 'El total del pago no coincide con la suma de sus beneficiarios. No se registró ningún movimiento.'
-                                                : error.message === 'PAYMENT_DEBT_PROPERTY_NOT_OWNED'
-                                                    ? 'Una deuda ordinaria tiene una propiedad que no coincide con las propiedades registradas del propietario. Revisa el inmueble antes de aprobar.'
+                                                : error.message === 'PAYMENT_INVALID_CONVERTED_AMOUNT'
+                                                    ? 'El importe convertido a bolívares está fuera del rango válido. Verifica la tasa y los montos reportados.'
+                                                    : error.message === 'PAYMENT_DEBT_PROPERTY_NOT_OWNED'
+                                                        ? 'Una deuda ordinaria tiene una propiedad que no coincide con las propiedades registradas del propietario. Revisa el inmueble antes de aprobar.'
                                                     : error.message === 'PAYMENT_DEBT_PROPERTY_AMBIGUOUS'
                                                         ? 'No se puede identificar con seguridad a qué inmueble corresponde una deuda ordinaria heredada. Revisa sus datos antes de aprobar.'
                                                         : error.message;
