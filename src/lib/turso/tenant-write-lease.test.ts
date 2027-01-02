@@ -68,3 +68,20 @@ test('an empty writer set returns a release callback without sleeping', async ()
   await release();
   assert.equal(releaseCalls, 1);
 });
+
+test('a failed release can be retried and is then idempotent', async () => {
+  let releaseCalls = 0;
+  const release = await waitForCondoWritersToDrain({
+    cleanupExpiredWriters: async () => undefined,
+    countActiveWriters: async () => 0,
+    releaseLock: async () => {
+      releaseCalls += 1;
+      if (releaseCalls === 1) throw new Error('temporary Turso failure');
+    },
+  });
+
+  await assert.rejects(release(), /temporary Turso failure/);
+  await release();
+  await release();
+  assert.equal(releaseCalls, 2);
+});
