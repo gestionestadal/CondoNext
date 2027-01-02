@@ -1075,13 +1075,13 @@ function VerificationComponent({ condoId }: { condoId: string }) {
                                                                     <DropdownMenuSub>
                                                                         <DropdownMenuSubTrigger className="font-black uppercase text-[10px] p-3 gap-2"><FileDown className="h-4 w-4 text-sky-400" /> Descargar PDF</DropdownMenuSubTrigger>
                                                                         <DropdownMenuPortal><DropdownMenuSubContent className="bg-slate-900 text-white border-white/10 italic">
-                                                                            {p.beneficiaries.map(ben => (<DropdownMenuItem key={`${ben.ownerId}_${ben.category || ''}_${ben.extraordinaryDebtId || ''}`} onClick={() => handleExportPDF(p, ben.ownerId)} className="font-black uppercase text-[9px] p-2">{ben.ownerName}</DropdownMenuItem>))}
+                                                                            {Array.from(new Map(p.beneficiaries.map(ben => [ben.ownerId, ben])).values()).map(ben => (<DropdownMenuItem key={ben.ownerId} onClick={() => handleExportPDF(p, ben.ownerId)} className="font-black uppercase text-[9px] p-2">{ben.ownerName}</DropdownMenuItem>))}
                                                                         </DropdownMenuSubContent></DropdownMenuPortal>
                                                                     </DropdownMenuSub>
                                                                     <DropdownMenuSub>
                                                                         <DropdownMenuSubTrigger className="font-black uppercase text-[10px] p-3 gap-2"><Share2 className="h-4 w-4 text-emerald-400" /> Compartir</DropdownMenuSubTrigger>
                                                                         <DropdownMenuPortal><DropdownMenuSubContent className="bg-slate-900 text-white border-white/10 italic">
-                                                                            {p.beneficiaries.map(ben => (<DropdownMenuItem key={`${ben.ownerId}_${ben.category || ''}_${ben.extraordinaryDebtId || ''}`} onClick={() => handleSharePDF(p, ben.ownerId)} className="font-black uppercase text-[9px] p-2">{ben.ownerName}</DropdownMenuItem>))}
+                                                                            {Array.from(new Map(p.beneficiaries.map(ben => [ben.ownerId, ben])).values()).map(ben => (<DropdownMenuItem key={ben.ownerId} onClick={() => handleSharePDF(p, ben.ownerId)} className="font-black uppercase text-[9px] p-2">{ben.ownerName}</DropdownMenuItem>))}
                                                                         </DropdownMenuSubContent></DropdownMenuPortal>
                                                                     </DropdownMenuSub>
                                                                     
