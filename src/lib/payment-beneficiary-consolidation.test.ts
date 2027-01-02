@@ -57,13 +57,13 @@ describe('payment beneficiary consolidation', () => {
   });
 
   it('resolves partial debt properties only when they match one owner property', () => {
-    const properties = [
+    const properties: Array<{ street: string; house?: string }> = [
       { street: 'North', house: '8' },
       { street: 'South', house: '9' },
     ];
     assert.deepEqual(resolveOrdinaryDebtProperty({ street: ' north ' }, properties), properties[0]);
     assert.throws(
-      () => resolveOrdinaryDebtProperty({ street: 'North' }, [
+      () => resolveOrdinaryDebtProperty({ street: 'North' } as { street: string; house?: string }, [
         { street: 'North', house: '8' },
         { street: 'North', house: '10' },
       ]),
